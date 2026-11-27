@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -82,5 +83,30 @@ func TestBashPromptsOff(t *testing.T) {
 		if kv == "GIT_SSH_COMMAND=ssh -o BatchMode=yes" {
 			t.Errorf("overrode the user's GIT_SSH_COMMAND")
 		}
+	}
+}
+
+// TestBashBackgroundJob: a command that starts something in the background and exits returns at
+// once, without an error, and what it started lives on and can still write: it used to hold the
+// output pipe until WaitDelay expired, fail the call, and then die of SIGPIPE on its next write.
+func TestBashBackgroundJob(t *testing.T) {
+	alive := t.TempDir() + "/alive"
+	start := time.Now()
+	out, err := ExecuteBash(map[string]any{"command": "(sleep 1; echo later; echo ok > " + alive + ") & echo started"})
+	if err != nil || out != "started\n" {
+		t.Errorf("out=%q err=%v, want just \"started\" and no error", out, err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("took %s: the background job kept the call waiting", d.Round(100*time.Millisecond))
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if b, _ := os.ReadFile(alive); string(b) == "ok\n" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the background job died after writing to its output")
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
