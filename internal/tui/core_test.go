@@ -16,7 +16,7 @@ import (
 )
 
 func TestCoreConstants(t *testing.T) {
-	if appVersion != "0.1.0" || textareaRows != 3 {
+	if textareaRows != 3 {
 		t.Error("constants")
 	}
 	order := []appState{stateInput, stateBusy, statePicker, stateHelp, statePermission, stateLoginProvider, stateLoginAPIKey, stateAskUser}
@@ -121,7 +121,7 @@ func TestViews(t *testing.T) {
 		t.Skip("panel always shown at this size")
 	}
 	v := plain(m.View())
-	for _, w := range []string{"Gordi v0.1.0", "[openai] m", "Enter=send  Alt+Enter=newline  Ctrl+U=clear", "!cmd=shell", "Session: ", "> "} {
+	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=send  Alt+Enter=newline  Ctrl+U=clear", "!cmd=shell", "Session: ", "> "} {
 		if !strings.Contains(v, w) {
 			t.Errorf("chat view lacks %q", w)
 		}

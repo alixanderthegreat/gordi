@@ -40,7 +40,7 @@ func TestPanelTakesTheHeaderHintsAndStatus(t *testing.T) {
 	if strings.Contains(w, "Enter=send") || strings.Contains(w, "[openai] ") {
 		t.Errorf("wide: the hint or header row is still across the chat")
 	}
-	for _, want := range []string{"Coder-7B-Instruct", "openai · v", "session …", "Ctrl+O details"} {
+	for _, want := range []string{"Coder-7B-Instruct", "openai · " + appVersion, "session …", "Ctrl+O details"} {
 		if !strings.Contains(w, want) {
 			t.Errorf("wide: panel lacks %q", want)
 		}

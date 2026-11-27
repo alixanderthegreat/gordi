@@ -19,12 +19,13 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/permissions"
 	"github.com/alixanderthegreat/gordi/internal/runtime"
 	"github.com/alixanderthegreat/gordi/internal/tools"
+	"github.com/alixanderthegreat/gordi/internal/version"
 )
 
-const (
-	appVersion   = "0.1.0"
-	textareaRows = 3 // visible rows of the input box
-)
+const textareaRows = 3 // visible rows of the input box
+
+// appVersion is the running build, read from the binary: a tag, or a commit.
+var appVersion = version.String()
 
 // appState is which screen the TUI shows and what keys mean.
 type appState int
@@ -180,9 +181,9 @@ func NewModel(cfg *runtime.Config, loop *runtime.ConversationLoop) Model {
 
 	setAnswerTools(cfg.AnswerTools)
 	md := newMDStore()
-	buf := RenderLogo(appVersion)
+	buf := ""
 	if msgs := loop.Session.Messages; len(msgs) > 0 {
-		// Without this a resumed history would sit unseen under the logo.
+		// Without this a resumed history would sit unseen.
 		buf += "\n" + statusStyle.Render(fmt.Sprintf("── Resumed session %s (%d messages) ──", loop.Session.ID, len(msgs))) + "\n\n"
 		buf += renderHistory(msgs, md)
 	}
@@ -398,7 +399,7 @@ func (m Model) View() string {
 
 // renderHeader is the title line: version, provider and model, and a non-default permission mode.
 func (m Model) renderHeader() string {
-	h := headerStyle.Render("Gordi v"+appVersion) +
+	h := headerStyle.Render("Gordi "+appVersion) +
 		modelTagStyle.Render(fmt.Sprintf("  [%s] %s", m.cfg.ProviderName, m.cfg.Model))
 	if m.loop != nil && m.loop.PermManager != nil && m.loop.PermManager.Mode != permissions.ModeDefault {
 		h += modelTagStyle.Render("  ⚡ " + m.loop.PermManager.Mode.String())
