@@ -1,0 +1,332 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/alixanderthegreat/gordi/internal/api"
+	gctx "github.com/alixanderthegreat/gordi/internal/context"
+	"github.com/alixanderthegreat/gordi/internal/mcp"
+	"github.com/alixanderthegreat/gordi/internal/permissions"
+	"github.com/alixanderthegreat/gordi/internal/telemetry"
+	"github.com/alixanderthegreat/gordi/internal/tools"
+	"github.com/alixanderthegreat/gordi/internal/usage"
+)
+
+// loop.go: the conversation loop's state and plumbing - building a loop, running one tool call,
+// saving and loading its session, and connecting MCP servers. The turn itself is exchange.go and
+// turn.go.
+
+// ConversationLoop is the agent's state for one session.
+type ConversationLoop struct {
+	Client       api.APIClient
+	Session      *Session
+	Tools        []api.Tool
+	PermManager  *permissions.Manager // nil: no permission checks
+	Config       *Config
+	MCPRegistry  *mcp.Registry // nil until a server is configured or connected
+	Compaction   CompactionState
+	CtxAssembler *gctx.Assembler // nil: no project context in user messages
+	Usage        *usage.Tracker
+	ReadFiles    map[string]bool   // absolute paths read with read_file this session
+	Telemetry    *telemetry.Sender // nil sends nothing
+
+	repeats      repeatGuard   // the same call giving the same result again (repeat.go)
+	shellNotes   []string      // ! commands since the last message (shell_notes.go)
+	shellImages  []string      // images those commands printed (images.go)
+	interjected  interjections // what you typed while a turn ran (interject.go)
+	stats        turnStats     // the exchange under way, for its gordi_turn (telemetry.go)
+	lastCardHash string        // the card last sent, to tell a change (card.go)
+	saveFailed   bool          // the last checkpoint failed, so the next failure stays quiet
+}
+
+// NewConversationLoop builds a loop for cfg with the built-in tools and a fresh session.
+func NewConversationLoop(cfg *Config, client api.APIClient) *ConversationLoop {
+	workDir, _ := os.Getwd()
+	return &ConversationLoop{
+		Client:  client,
+		Session: NewSession(),
+		Tools: []api.Tool{
+			tools.BashTool(),
+			tools.ReadFileTool(),
+			tools.WriteFileTool(),
+			tools.GlobTool(),
+			tools.GrepTool(),
+			tools.FileEditTool(),
+			tools.WebFetchTool(),
+			tools.WebSearchTool(),
+			tools.AskUserQuestionTool(),
+			tools.TodoWriteTool(),
+		},
+		Config:       cfg,
+		CtxAssembler: gctx.NewAssembler(workDir),
+		Usage:        usage.NewTracker(cfg.Model),
+		ReadFiles:    map[string]bool{},
+	}
+}
+
+// allTools is what the model is offered: the loop's own tools, then any MCP server's.
+func (loop *ConversationLoop) allTools() []api.Tool {
+	if loop.MCPRegistry == nil {
+		return loop.Tools
+	}
+	remote := loop.MCPRegistry.AllAPITools()
+	if len(remote) == 0 {
+		return loop.Tools
+	}
+	// A fresh slice, so appending never writes into loop.Tools' spare capacity.
+	all := make([]api.Tool, 0, len(loop.Tools)+len(remote))
+	all = append(all, loop.Tools...)
+	return append(all, remote...)
+}
+
+// dispatchTool runs one call and returns its tool_result block; the caller sets ToolUseID.
+func (loop *ConversationLoop) dispatchTool(name string, input map[string]any) api.ContentBlock {
+	if err := validateToolInput(name, input, loop.allTools()); err != nil {
+		return textResult(err.Error()+formatToolSchemaHint(name, loop.allTools()), true)
+	}
+
+	var out string
+	var err error
+	switch name {
+	case "bash":
+		out, err = tools.ExecuteBash(input)
+	case "read_file":
+		path, _ := input["path"].(string)
+		if tools.ImageMediaType(path) != "" {
+			return loop.readImage(path)
+		}
+		if out, err = tools.ExecuteReadFile(input); err == nil {
+			loop.markRead(path)
+		}
+	case "write_file":
+		out, err = loop.guardedWrite(input, "path", tools.ExecuteWriteFile)
+	case "file_edit":
+		out, err = loop.guardedWrite(input, "file_path", tools.ExecuteFileEdit)
+	case "glob":
+		out, err = tools.ExecuteGlob(input)
+	case "grep":
+		out, err = tools.ExecuteGrep(input)
+	case "web_fetch":
+		out, err = tools.ExecuteWebFetch(input)
+	case "web_search":
+		out, err = tools.ExecuteWebSearch(input)
+	case "todo_write":
+		out, err = tools.ExecuteTodoWrite(input)
+	case "ask_user":
+		// The turn asks the user itself; this path is for runs with nobody to answer.
+		q, ok := tools.AskUserInput(input)
+		if !ok {
+			err = errors.New("ask_user: 'question' is required")
+			break
+		}
+		return tools.AskUserFallback(q)
+	default:
+		if loop.MCPRegistry != nil {
+			if client, _, found := loop.MCPRegistry.FindTool(name); found {
+				res, callErr := client.CallTool(context.Background(), name, input)
+				if callErr != nil {
+					return textResult("Error: "+callErr.Error(), true)
+				}
+				return textResult(mcpResultText(res), res.IsError)
+			}
+		}
+		err = unknownToolError(name)
+	}
+
+	if err == nil {
+		return textResult(out, false)
+	}
+	// A failed command's output usually says why it failed, so it goes first.
+	text := "Error: " + err.Error()
+	if trimmed := strings.TrimRight(out, "\n"); trimmed != "" {
+		text = trimmed + "\n" + text
+	}
+	return textResult(text, true)
+}
+
+// guardedWrite runs a tool that changes the file named by input[key], once the read-before-write
+// gate allows it, and counts the file as read afterwards: its content is now known.
+func (loop *ConversationLoop) guardedWrite(input map[string]any, key string, run func(map[string]any) (string, error)) (string, error) {
+	path, _ := input[key].(string)
+	if err := loop.requireReadBeforeWrite(path); err != nil {
+		return "", err
+	}
+	out, err := run(input)
+	if err == nil {
+		loop.markRead(path)
+	}
+	return out, err
+}
+
+// textResult is a tool_result holding one text block.
+func textResult(text string, isError bool) api.ContentBlock {
+	return api.ContentBlock{
+		Type:    "tool_result",
+		Content: []api.ContentBlock{{Type: "text", Text: text}},
+		IsError: isError,
+	}
+}
+
+// mcpResultText joins the non-empty text pieces of an MCP tool's result, one per line.
+func mcpResultText(r mcp.MCPToolResult) string {
+	var parts []string
+	for _, c := range r.Content {
+		if c.Text != "" {
+			parts = append(parts, c.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+// ListSessions lists the saved sessions' IDs.
+func (loop *ConversationLoop) ListSessions() ([]string, error) {
+	return ListSessions(loop.Config.SessionDir)
+}
+
+// ListSessionsWithMeta lists the saved sessions with a summary of each.
+func (loop *ConversationLoop) ListSessionsWithMeta() ([]SessionMeta, error) {
+	return ListSessionsWithMeta(loop.Config.SessionDir)
+}
+
+// SaveCurrentSession saves the session, with the usage totals so far.
+func (loop *ConversationLoop) SaveCurrentSession() error {
+	if u := loop.Usage; u != nil {
+		loop.Session.TotalInputTokens = u.TotalInput
+		loop.Session.TotalOutputTokens = u.TotalOutput
+		loop.Session.TotalCachedTokens = u.CacheRead
+		loop.Session.TotalTurns = u.Turns
+	}
+	return SaveSession(loop.Config.SessionDir, loop.Session)
+}
+
+// LoadNamedSession replaces the session with the saved one named id, and its usage totals. On an
+// error the current session stays.
+func (loop *ConversationLoop) LoadNamedSession(id string) error {
+	s, err := LoadSession(loop.Config.SessionDir, id)
+	if err != nil {
+		return err
+	}
+	loop.Session = s
+	if u := loop.Usage; u != nil && s.TotalTurns > 0 {
+		u.TotalInput = s.TotalInputTokens
+		u.TotalOutput = s.TotalOutputTokens
+		u.CacheRead = s.TotalCachedTokens
+		u.Turns = s.TotalTurns
+	}
+	return nil
+}
+
+// MessageCount is how many messages the session holds.
+func (loop *ConversationLoop) MessageCount() int {
+	if loop.Session == nil {
+		return 0
+	}
+	return len(loop.Session.Messages)
+}
+
+// errUnknownTransport marks a server whose transport isn't stdio, http or sse.
+var errUnknownTransport = errors.New("unknown transport")
+
+// mcpTransport builds srv's transport: a started process for stdio, a plain HTTP JSON-RPC client
+// for http ("sse" is read the same way, for compatibility).
+func mcpTransport(srv MCPServerConfig) (mcp.Transport, error) {
+	switch strings.ToLower(srv.Transport) {
+	case "stdio":
+		var env []string
+		for k, v := range srv.Env {
+			env = append(env, k+"="+v)
+		}
+		t, err := mcp.NewStdioTransport(srv.Command, srv.Args, env)
+		if err != nil {
+			return nil, err
+		}
+		return t, nil
+	case "http", "sse":
+		return mcp.NewHTTPTransport(srv.URL, srv.Env["AUTHORIZATION"]), nil
+	default:
+		return nil, errUnknownTransport
+	}
+}
+
+// InitMCPFromConfig connects every configured server at startup. A server that fails is reported
+// and skipped; nothing here stops startup.
+func (loop *ConversationLoop) InitMCPFromConfig(ctx context.Context) {
+	if len(loop.Config.MCPServers) == 0 {
+		return
+	}
+	if loop.MCPRegistry == nil {
+		loop.MCPRegistry = mcp.NewRegistry()
+	}
+	for _, srv := range loop.Config.MCPServers {
+		t, err := mcpTransport(srv)
+		if errors.Is(err, errUnknownTransport) {
+			fmt.Fprintf(os.Stderr, "[MCP] unknown transport %q for server %q\n", srv.Transport, srv.Name)
+			continue
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[MCP] failed to start stdio server %q: %v\n", srv.Name, err)
+			continue
+		}
+		if err := loop.MCPRegistry.AddServer(ctx, srv.Name, t); err != nil {
+			fmt.Fprintf(os.Stderr, "[MCP] failed to connect to server %q: %v\n", srv.Name, err)
+			continue
+		}
+		fmt.Printf("[MCP] connected to %q (%d tools)\n", srv.Name, len(loop.MCPRegistry.ServerTools(srv.Name)))
+	}
+}
+
+// MCPConnect connects the configured server name, for /mcp connect.
+func (loop *ConversationLoop) MCPConnect(ctx context.Context, name string) error {
+	if loop.MCPRegistry == nil {
+		loop.MCPRegistry = mcp.NewRegistry()
+	}
+	if loop.mcpConnected(name) {
+		return fmt.Errorf("%q is already connected", name)
+	}
+	for _, srv := range loop.Config.MCPServers {
+		if srv.Name != name {
+			continue
+		}
+		t, err := mcpTransport(srv)
+		if errors.Is(err, errUnknownTransport) {
+			return fmt.Errorf("unknown transport %q", srv.Transport)
+		}
+		if err != nil {
+			return err
+		}
+		return loop.MCPRegistry.AddServer(ctx, name, t)
+	}
+	return fmt.Errorf("MCP server %q not found in config", name)
+}
+
+// MCPDisconnect disconnects the server name.
+func (loop *ConversationLoop) MCPDisconnect(name string) error {
+	if loop.MCPRegistry == nil {
+		return errors.New("no MCP servers connected")
+	}
+	return loop.MCPRegistry.Disconnect(name)
+}
+
+// MCPList lists the connected servers and their tools, for /mcp.
+func (loop *ConversationLoop) MCPList() string {
+	if loop.MCPRegistry == nil || len(loop.MCPRegistry.ServerNames()) == 0 {
+		return "No MCP servers connected.\n"
+	}
+	var b strings.Builder
+	for _, name := range loop.MCPRegistry.ServerNames() {
+		serverTools := loop.MCPRegistry.ServerTools(name)
+		fmt.Fprintf(&b, "Server: %s (%d tools)\n", name, len(serverTools))
+		for _, t := range serverTools {
+			desc := t.Description
+			if len(desc) > 60 {
+				desc = desc[:60] + "..."
+			}
+			fmt.Fprintf(&b, "  - %s: %s\n", t.Name, desc)
+		}
+	}
+	return b.String()
+}

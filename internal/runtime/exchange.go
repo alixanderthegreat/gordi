@@ -1,0 +1,385 @@
+package runtime
+
+// exchange.go: one exchange with the model - the system prompt, the user's message, the
+// responses and tool rounds that follow it - and the unattended wrapper around it.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/alixanderthegreat/gordi/internal/api"
+	gctx "github.com/alixanderthegreat/gordi/internal/context"
+	"github.com/alixanderthegreat/gordi/internal/tools"
+)
+
+// maxInvalidInputs is how many tool calls in a row may lack required fields before the exchange
+// gives up on the model.
+const maxInvalidInputs = 3
+
+// SystemPrompt returns the system prompt the model is sent, for diagnostics.
+func (loop *ConversationLoop) SystemPrompt() string {
+	return loop.systemPrompt()
+}
+
+// systemPrompt builds the system prompt. It heads the prefix the server's prompt cache matches,
+// so it must be byte-identical from turn to turn: nothing that changes per turn goes in it.
+func (loop *ConversationLoop) systemPrompt() string {
+	var parts []string
+	parts = append(parts, systemPromptIdentity+" "+systemPromptBase)
+	parts = append(parts, gctx.Platform())
+	if loop.CtxAssembler != nil {
+		if stable := loop.CtxAssembler.Stable(); stable != "" {
+			parts = append(parts, stable)
+		}
+	}
+	if loop.MCPRegistry != nil {
+		if remote := loop.MCPRegistry.AllTools(); len(remote) > 0 {
+			names := make([]string, len(remote))
+			for i, t := range remote {
+				names[i] = t.Name
+			}
+			parts = append(parts, "Additional tools available via MCP: "+strings.Join(names, ", ")+".")
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// appendUserMessage adds the user's message to the session, led by what changes per turn:
+// the project context and the notes from ! commands.
+func (loop *ConversationLoop) appendUserMessage(userText string) {
+	text := userText
+	if notes := loop.takeShellNotes(); notes != "" {
+		if text == "" {
+			text = notes
+		} else {
+			text = notes + "\n\n" + text
+		}
+	}
+	if loop.CtxAssembler != nil {
+		if ctx := loop.CtxAssembler.Assemble(); ctx != "" {
+			text = ctx + "\n\n" + text
+		}
+	}
+	content := []api.ContentBlock{{Type: "text", Text: text}}
+	// Images come from the user's own words only, then from the ! commands' output.
+	content = append(content, loop.attachImages(userText)...)
+	content = append(content, loop.takeShellImages()...)
+	loop.Session.Messages = append(loop.Session.Messages, api.Message{Role: "user", Content: content})
+}
+
+// SendMessageStreaming runs one exchange: the user's message, then model responses and tool
+// rounds until the model stops. It reports on events and never closes them.
+func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText string, events chan<- TurnEvent) error {
+	loop.closeDanglingToolUses()
+	loop.startTurnStats(userText)
+	loop.appendUserMessage(userText)
+	loop.checkpoint(events)
+	loop.emitCard()
+
+	var totalIn, totalOut, totalCached int
+	streak := 0 // invalid tool inputs in a row, across the whole exchange
+	loop.repeats = repeatGuard{}
+	toolRounds, nudged := 0, false
+
+	for {
+		// Tool rounds grow the history, so compaction is checked before every request.
+		if ShouldCompact(loop.Compaction.LastInputTokens, loop.Session.Messages, loop.Config) {
+			summary, err := CompactSession(ctx, loop.Client, loop.Config, loop.Session, loop.systemPrompt(), loop.allTools())
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "[compact] warning: %v\n", err)
+			} else {
+				loop.Compaction.CompactionCount++
+				loop.stats.compactions++
+				loop.Session.Messages = append([]api.Message{GetContinuationMessage(summary)}, loop.Session.Messages...)
+				loop.Compaction.LastInputTokens = 0
+			}
+		}
+
+		stop, in, out, cached, err := loop.runOneTurnStreaming(ctx, events, &streak)
+		loop.checkpoint(events)
+		if err != nil {
+			// A failed request reports no usage; the old count would keep compaction from
+			// firing on the very history that overflowed.
+			loop.Compaction.LastInputTokens = 0
+			if ctx.Err() != nil {
+				loop.emitTurn("cancelled")
+			} else {
+				loop.emitTurn("error")
+			}
+			events <- TurnEvent{Type: TurnEventError, Err: err}
+			return err
+		}
+
+		totalOut += out
+		if in > 0 {
+			// How full the context is now, not a sum.
+			loop.Compaction.LastInputTokens = in
+			totalIn += in
+			totalCached += cached
+		}
+
+		if stop == "tool_use" {
+			toolRounds++
+			continue
+		}
+		if stop == stopRetry {
+			continue
+		}
+		if toolRounds > 0 && !nudged && loop.lastIsPromise() {
+			nudged = true
+			loop.Session.Messages = append(loop.Session.Messages, api.Message{
+				Role:    "user",
+				Content: []api.ContentBlock{{Type: "text", Text: promiseNudge}},
+			})
+			events <- TurnEvent{Type: TurnEventThinkingDelta, Text: "\n\n[the reply ended on a promise: nudged once to do it or report]\n\n"}
+			continue
+		}
+		break
+	}
+
+	loop.emitTurn("done")
+	loop.Compaction.TotalInputTokens += totalIn
+	loop.Compaction.TotalOutputTokens += totalOut
+	if loop.Usage != nil {
+		loop.Usage.Add(totalIn, totalOut, 0, totalCached)
+	}
+	loop.checkpoint(events)
+	events <- TurnEvent{Type: TurnEventUsage, InputTokens: totalIn, OutputTokens: totalOut, CachedTokens: totalCached}
+	events <- TurnEvent{Type: TurnEventDone}
+	return nil
+}
+
+// lastIsPromise reports whether the session ends on an assistant message that closes by saying
+// what it will do next.
+func (loop *ConversationLoop) lastIsPromise() bool {
+	msgs := loop.Session.Messages
+	if len(msgs) == 0 {
+		return false
+	}
+	last := msgs[len(msgs)-1]
+	return last.Role == "assistant" && endsOnPromise(last)
+}
+
+// runOneTurnStreaming sends one request, records the response and runs its tool calls. It
+// returns the stop reason and the response's input, output and cached tokens.
+func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events chan<- TurnEvent, invalidStreak *int) (string, int, int, int, error) {
+	req := api.CreateMessageRequest{
+		Model:     loop.Config.Model,
+		MaxTokens: loop.Config.MaxTokens,
+		System:    loop.systemPrompt(),
+		Messages:  loop.Session.Messages,
+		Tools:     loop.allTools(),
+		Stream:    true,
+	}
+	start := time.Now()
+	turn, err := loop.streamTurn(ctx, events, req)
+	if err != nil {
+		return "", 0, 0, 0, err
+	}
+	if len(turn.content) > 0 {
+		loop.Session.Messages = append(loop.Session.Messages, api.Message{Role: "assistant", Content: turn.content})
+	}
+	loop.emitRun(start, turn.firstOut, turn.usage, turn.inputTokens, turn.cachedTokens, turn.stopReason,
+		kronkFailureKind(turn.text, len(turn.calls)), len(turn.calls), countImages(req.Messages))
+
+	in, out, cached := turn.inputTokens, turn.outputTokens, turn.cachedTokens
+
+	// kronk answered with one of its failure sentences in place of the calls.
+	if hint := kronkFailureHint(turn.text, len(turn.calls), loop.Config.MaxTokens); hint != "" {
+		*invalidStreak++
+		if *invalidStreak > maxKronkRetries {
+			first := ""
+			if len(turn.text) > 0 {
+				first = strings.TrimSpace(turn.text[0].Text)
+			}
+			events <- TurnEvent{Type: TurnEventError, Err: fmt.Errorf("the model's call failed %d times in a row (%s)", *invalidStreak, first)}
+			return "", 0, 0, 0, nil
+		}
+		loop.Session.Messages = append(loop.Session.Messages, api.Message{
+			Role:    "user",
+			Content: []api.ContentBlock{{Type: "text", Text: hint}},
+		})
+		return stopRetry, in, out, cached, nil
+	}
+
+	if turn.stopReason != "tool_use" {
+		return turn.stopReason, in, out, cached, nil
+	}
+
+	var results []api.ContentBlock
+	unrunFrom := func(j int) []string {
+		var ids []string
+		for _, c := range turn.calls[j:] {
+			ids = append(ids, c.id)
+		}
+		return ids
+	}
+	// cancelAt answers the calls from j on as cancelled, so the history stays valid after Esc.
+	cancelAt := func(j int) (string, int, int, int, error) {
+		loop.appendToolResults(results, unrunFrom(j), toolCancelledNote)
+		return "", 0, 0, 0, ctx.Err()
+	}
+
+	for i, tb := range turn.calls {
+		summary := SummarizeToolInput(tb.input)
+		start := TurnEvent{Type: TurnEventToolStart, ToolName: tb.name, ToolInput: summary, ToolArgs: tb.input}
+
+		// An unknown tool is refused before any permission check: allowing it only led to
+		// the same error.
+		if !loop.knownTool(tb.name) {
+			text := "Error: " + unknownToolError(tb.name).Error()
+			results = append(results, toolResult(tb.id, text, true))
+			loop.emitTool(tb.name, 0, true, false, false, "")
+			if sendEvent(ctx, events, start) != nil {
+				return cancelAt(i)
+			}
+			if sendEvent(ctx, events, TurnEvent{Type: TurnEventToolDone, ToolName: tb.name, ToolResult: text, ToolFailed: true}) != nil {
+				return cancelAt(i + 1)
+			}
+			continue
+		}
+
+		asked := false
+		if loop.PermManager != nil && tb.name != "ask_user" {
+			g := loop.permissionGate(ctx, events, tb, summary)
+			switch g.action {
+			case gateCancelled:
+				return cancelAt(i)
+			case gateSkip:
+				results = append(results, g.result)
+				continue
+			case gateStop:
+				results = append(results, g.result)
+				loop.appendToolResults(results, unrunFrom(i+1), toolStoppedNote)
+				return "user_stopped", in, out, cached, nil
+			}
+			asked = g.asked
+		}
+
+		if tb.name == "ask_user" {
+			answer, ok := loop.askUserTool(ctx, events, tb)
+			if !ok {
+				return cancelAt(i)
+			}
+			results = append(results, answer)
+			continue
+		}
+
+		if sendEvent(ctx, events, start) != nil {
+			return cancelAt(i)
+		}
+		began := time.Now()
+		runInput, compressed := loop.compressInput(tb.name, tb.input)
+		result := loop.ExecuteTool(tb.name, runInput)
+		result.ToolUseID = tb.id
+		repeats := loop.repeats.observe(tb.name, tb.input, result)
+		if repeats > 0 {
+			result = markRepeat(result)
+		}
+		results = append(results, result)
+
+		text := ""
+		if len(result.Content) > 0 {
+			text = result.Content[0].Text
+		}
+		loop.emitToolRan(tb.name, time.Since(began).Milliseconds(), result.IsError,
+			strings.Contains(text, "[truncated:"), asked, len(text), compressed)
+		if sendEvent(ctx, events, TurnEvent{Type: TurnEventToolDone, ToolName: tb.name, ToolResult: text, ToolFailed: result.IsError}) != nil {
+			return cancelAt(i + 1)
+		}
+
+		if result.IsError && strings.Contains(text, "missing required input fields") {
+			*invalidStreak++
+		} else {
+			*invalidStreak = 0
+		}
+
+		if repeats >= maxRepeatedCalls {
+			loop.appendToolResults(results, unrunFrom(i+1), toolStoppedNote)
+			events <- TurnEvent{Type: TurnEventError, Err: fmt.Errorf(
+				"the model repeated its recent calls %d times in a row with the same results (the last: %s); stopped it", repeats, tb.name)}
+			return "", 0, 0, 0, nil
+		}
+	}
+
+	if *invalidStreak >= maxInvalidInputs {
+		loop.appendToolResults(results, nil, "")
+		//lint:ignore ST1005 the user reads this sentence as it stands
+		err := errors.New("model failed 3 consecutive times with invalid tool inputs. The model may not be producing valid arguments for the requested tools. Consider trying a different model or rephrasing your request.")
+		events <- TurnEvent{Type: TurnEventError, Err: err}
+		return "", 0, 0, 0, nil
+	}
+
+	// Anything the user typed mid-turn goes with this round's results.
+	loop.appendToolResults(append(results, loop.interjectionBlock()...), nil, "")
+	return turn.stopReason, in, out, cached, nil
+}
+
+// SendMessage runs an exchange with nobody at the keyboard: output goes to stdout, permission
+// questions are refused, and ask_user gets the fallback answer. A run that gave up at a limit
+// returns that error event's error.
+func (loop *ConversationLoop) SendMessage(ctx context.Context, userText string) error {
+	events := make(chan TurnEvent)
+	done := make(chan error, 1)
+	go func() {
+		err := loop.SendMessageStreaming(ctx, userText, events)
+		close(events)
+		done <- err
+	}()
+
+	var failed error
+	for ev := range events {
+		switch ev.Type {
+		case TurnEventTextDelta, TurnEventThinkingDelta:
+			fmt.Print(ev.Text)
+		case TurnEventToolStart:
+			fmt.Printf("\n[Tool: %s]\n", ev.ToolName)
+		case TurnEventToolDone:
+			fmt.Println(ev.ToolResult)
+		case TurnEventPermissionAsk:
+			fmt.Fprintf(os.Stderr, "[permission] denied %s %s: nobody to ask in non-interactive mode - allow it with a rule or -permission-mode\n", ev.ToolName, ev.ToolInput)
+			ev.PermReply <- PermDecisionDeny
+		case TurnEventAskUser:
+			ev.AskUserReply <- tools.AskUserFallback(ev.ToolInput).Content[0].Text
+		case TurnEventError:
+			failed = ev.Err
+		case TurnEventDone:
+			fmt.Println()
+		}
+	}
+	if err := <-done; err != nil {
+		return err
+	}
+	return failed
+}
+
+// SummarizeToolInput is a short description of a tool call for display: the first describing
+// field (summaryKeys) that holds a string, cut to 300 bytes.
+func SummarizeToolInput(input map[string]any) string {
+	for _, key := range summaryKeys {
+		if v, ok := input[key].(string); ok {
+			if len(v) > 300 {
+				return v[:300] + "..."
+			}
+			return v
+		}
+	}
+	return ""
+}
+
+// ClearSession starts a new chat: no messages, no compaction, no pending shell notes.
+func (loop *ConversationLoop) ClearSession() {
+	s := loop.Session
+	s.Messages = []api.Message{}
+	s.CompactionSummary = ""
+	s.CompactionSections = nil
+	s.CompactionFacts = nil
+	s.CompactionCount = 0
+	loop.Compaction = CompactionState{}
+	loop.shellNotes = nil
+	loop.shellImages = nil
+}

@@ -1,0 +1,258 @@
+package tui
+
+import (
+	"strings"
+
+	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+// streammsgs.go: what update does with each message - the terminal's size, mouse and keys, and the
+// events a turn streams back.
+
+// onWindowSize lays the screen out for a new terminal size.
+func (m Model) onWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
+	m.width, m.height = msg.Width, msg.Height
+	if !m.ready {
+		m.ready = true
+		m = m.initViewport()
+	} else {
+		m = m.resizeViewport()
+	}
+	if m.details {
+		m = m.openDetails() // redraw the details view at the new size
+	}
+	return m.startAvatar()
+}
+
+// onMouse sends the wheel to whichever view is showing.
+func (m Model) onMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
+	if m.details {
+		m.detailVP, cmd = m.detailVP.Update(msg)
+	} else {
+		m.viewport, cmd = m.viewport.Update(msg)
+	}
+	return m, cmd
+}
+
+// onKey gives the key to the details view when it's open, otherwise to handleKey.
+func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.details {
+		return m.handleDetailsKey(msg)
+	}
+	return m.handleKey(msg)
+}
+
+// onStreamDelta adds answer text, inside the markdown run it belongs to.
+func (m Model) onStreamDelta(msg streamDeltaMsg) (tea.Model, tea.Cmd) {
+	m.hasStreamContent = true
+	m = m.setActivity("Writing…", false)
+	if !m.mdOpen {
+		m.mdOpen, m.mdStart, m.mdText = true, len(m.streamBuf), ""
+	}
+	m.streamBuf += msg.text
+	m.mdText += msg.text
+	m.voice.reply += msg.text
+	m = m.refreshViewport()
+	return m, waitForStream(m.streamChan)
+}
+
+// onStreamThinking adds reasoning text, under a header the first time in a turn.
+func (m Model) onStreamThinking(msg streamThinkingMsg) (tea.Model, tea.Cmd) {
+	m = m.closeMarkdown()
+	m = m.setActivity("Thinking…", true)
+	if !m.hasStreamContent {
+		m.hasStreamContent = true
+		m.streamBuf += thinkingHeaderStyle.Render("∴ thinking…") + "\n"
+	}
+	m.streamBuf += thinkingStyle.Render(msg.text)
+	m = m.refreshViewport()
+	return m, waitForStream(m.streamChan)
+}
+
+// onStreamTool shows a tool call starting.
+func (m Model) onStreamTool(msg streamToolMsg) (tea.Model, tea.Cmd) {
+	m.avatarToolRunning = true
+	m = m.closeMarkdown()
+	m = m.setActivity("Running "+msg.name+"…", true)
+	m.hasStreamContent = true
+	m = m.recordToolStart(msg.name, msg.args)
+	input := msg.input
+	if len(input) > 300 { // the runtime's summary was cut; the rest is in Ctrl+O
+		input += moreMark
+	}
+	m.streamBuf += toolRunningStyle.Render("  ◆ "+msg.name+": "+input) + "\n"
+	m.voice.reply = "" // only the text after the last tool call is spoken
+	m = m.refreshViewport()
+	return m, waitForStream(m.streamChan)
+}
+
+// onStreamToolDraft shows a tool call being written, as the activity.
+func (m Model) onStreamToolDraft(msg streamToolDraftMsg) (tea.Model, tea.Cmd) {
+	m = m.closeMarkdown()
+	m = m.setActivityKeyed(msg.key, msg.text, true)
+	m = m.refreshViewport()
+	return m, waitForStream(m.streamChan)
+}
+
+// onStreamToolDone shows a tool call's result.
+func (m Model) onStreamToolDone(msg streamToolDoneMsg) (tea.Model, tea.Cmd) {
+	m.avatarToolRunning = false
+	m = m.setActivity("Thinking…", true) // the result goes back to the model
+	m = m.recordToolDone(msg.name, msg.result)
+
+	shown := false
+	if answerTools[msg.name] && !msg.failed {
+		// An answer tool's answer is shown whole.
+		if header, body, ok := answerDisplay(msg.result, m.md); ok {
+			m.streamBuf += toolDoneStyle.Render("  ✓ "+msg.name+" → "+header) + "\n" + body + "\n"
+			shown = true
+		}
+	}
+	if !shown {
+		mark, style := "✓", toolDoneStyle
+		if msg.failed {
+			mark, style = "✗", toolFailedStyle
+		}
+		line := "  " + mark + " " + msg.name
+		if msg.result != "" {
+			line += " → " + cut(msg.result, 500)
+		}
+		m.streamBuf += style.Render(line) + "\n"
+		if msg.name == "file_edit" && !msg.failed {
+			if diff := editDiff(m.lastToolArgs("file_edit")); diff != "" {
+				m.streamBuf += diff + "\n"
+			}
+		}
+	}
+	m = m.refreshViewport()
+	return m, waitForStream(m.streamChan)
+}
+
+// onStreamUsage keeps the turn's token counts for the status bar.
+func (m Model) onStreamUsage(msg streamUsageMsg) (tea.Model, tea.Cmd) {
+	m.inputTokens, m.outputTokens, m.cachedTokens = msg.inputTokens, msg.outputTokens, msg.cachedTokens
+	return m, waitForStream(m.streamChan)
+}
+
+// onStreamDone moves the finished turn into the history, with its token line.
+func (m Model) onStreamDone(streamDoneMsg) (tea.Model, tea.Cmd) {
+	m.avatarToolRunning = false
+	m = m.closeMarkdown()
+	m = m.clearActivity()
+	if m.streamBuf != "" || m.hasStreamContent {
+		tokens := "Tokens: " + formatTokensIn(m.inputTokens, m.cachedTokens) + " / " + formatNum(m.outputTokens) + " out"
+		m.viewBuf += m.streamBuf + "\n\n" + statusStyle.Render(tokens) + "\n\n"
+		m.streamBuf = ""
+	}
+	m.hasStreamContent = false
+	m.state = stateInput
+	m.streamCancel = nil
+	m.turnCancelled = false
+	m = m.refreshViewport()
+	return m, tea.Batch(m.speakReplyCmd(), m.suggestCmd())
+}
+
+// onStreamWarn shows a warning from the runtime.
+func (m Model) onStreamWarn(msg streamWarnMsg) (tea.Model, tea.Cmd) {
+	m.viewBuf += renderBlock(warnStyle, "Warning: "+msg.text)
+	m = m.refreshViewport()
+	return m, waitForStream(m.streamChan)
+}
+
+// onPermAsk opens the permission box. The stream reader waits for the decision, so no command.
+func (m Model) onPermAsk(msg streamPermAskMsg) (tea.Model, tea.Cmd) {
+	m.state = statePermission
+	m.permToolName, m.permToolInput, m.permArgs = msg.name, msg.input, msg.args
+	m.permScroll = 0
+	m.permReplyCh = msg.reply
+	m.viewport.Height = m.height - 8 // room for the box
+	m.viewport.Width = m.chatWidth()
+	m = m.refreshViewport()
+	return m, nil
+}
+
+// onAskUser puts Gordi's question in the chat and opens an input for the answer.
+func (m Model) onAskUser(msg streamAskUserMsg) (tea.Model, tea.Cmd) {
+	in := textinput.New()
+	in.Placeholder = "Type your answer and press Enter..."
+	in.CharLimit = 2048
+	in.Focus()
+	m.askUserInput = in
+	m.askUserQuestion = msg.question
+	m.askUserReplyCh = msg.reply
+	m.state = stateAskUser
+	// The question stays in the chat after it's answered.
+	m.viewBuf += statusStyle.Render("Gordi asks:") + " " + msg.question + "\n\n"
+	m.viewport.Height = max(3, m.height-lipgloss.Height(m.viewAskUser()))
+	m.viewport.Width = m.chatWidth()
+	m = m.refreshViewport()
+	return m, nil
+}
+
+// onStreamErr ends a turn that failed or was cancelled, keeping what it showed.
+func (m Model) onStreamErr(msg streamErrMsg) (tea.Model, tea.Cmd) {
+	m = m.closeMarkdown()
+	if m.streamBuf != "" {
+		m.viewBuf += m.streamBuf + "\n\n"
+	}
+	if m.turnCancelled {
+		m.viewBuf += renderBlock(statusStyle, "Cancelled.")
+	} else {
+		m.viewBuf += renderBlock(errorStyle, "Error: "+msg.err.Error())
+	}
+	m.streamBuf = ""
+	m.mdOpen = false
+	m = m.clearActivity()
+	m.hasStreamContent = false
+	m.state = stateInput
+	m.streamCancel = nil
+	m.turnCancelled = false
+	m = m.refreshViewport()
+	return m, nil
+}
+
+// onShellDone shows a "!" command's output and sends it on to the model.
+func (m Model) onShellDone(msg shellDoneMsg) (tea.Model, tea.Cmd) {
+	m = m.clearActivity()
+	m.loop.NoteShellCommand(msg.command, msg.output, msg.err)
+	if out := printable(strings.TrimRight(msg.output, "\n")); out != "" {
+		m.viewBuf += out + "\n"
+	}
+	if msg.err != nil {
+		m.viewBuf += errorStyle.Render("Error: " + msg.err.Error() + "\n")
+	}
+	m.viewBuf += "\n"
+	next, cmd := m.startTurn("") // the output waiting for the model is the whole message
+	if mm, ok := next.(Model); ok {
+		mm.viewport.GotoBottom()
+		next = mm
+	}
+	return next, cmd
+}
+
+// onCompactDone reports how /compact went.
+func (m Model) onCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
+	m = m.clearActivity()
+	m.state = stateInput
+	if msg.err != nil {
+		m.viewBuf += renderBlock(errorStyle, "Compact failed: "+msg.err.Error())
+	} else {
+		m.viewBuf += renderBlock(statusStyle, "Compacted. Summary of the removed history:\n\n"+msg.summary)
+	}
+	m = m.refreshViewport()
+	return m, nil
+}
+
+// onSpinnerTick turns the spinner only while a turn runs, so an idle TUI stops ticking.
+func (m Model) onSpinnerTick(msg spinner.TickMsg) (tea.Model, tea.Cmd) {
+	if m.state != stateBusy {
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.spinner, cmd = m.spinner.Update(msg)
+	return m, cmd
+}

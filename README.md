@@ -1,0 +1,174 @@
+# Gordi
+
+A coding assistant for the terminal, built to work well with local models.
+
+Gordi talks to any OpenAI-compatible endpoint: a model server on your own hardware, a gateway,
+or a hosted API. It also works with Claude and OpenAI's models through their APIs. It reads and
+edits files, runs commands, and searches code and the web, through a set of tools it calls on
+its own, asking first when a call needs your say.
+
+Small models drift, repeat themselves and claim work they didn't do. Much of Gordi exists to
+catch that in code, before it reaches you:
+
+- **A repeated call stops the turn.** The same call made again within the last three, with the
+  same answer, is marked. A few in a row end the turn instead of letting it go round.
+- **Rewriting a file with the content it already holds is caught.** The model is told plainly,
+  and it counts as a repeat.
+- **A reply that ends on "next, I'll…"** after real work gets one nudge to do the step or report.
+- **Invalid tool input** gets the tool's expected shape back. Three bad calls in a row end the
+  turn.
+- **A response the server failed to parse into a call** is retried with a note, not shown as an
+  answer.
+- **A file must be read before it's edited.** An edit that doesn't match gives the closest line.
+- **An unknown tool fails at once,** without asking your permission for something that can't
+  run.
+
+## Install
+
+Gordi needs Go 1.24 or newer.
+
+```sh
+go install github.com/alixanderthegreat/gordi/cmd/gordi@latest
+```
+
+or from a checkout, `go install ./cmd/gordi`.
+
+`gordi doctor` checks the setup: config, endpoint, voice, tools.
+
+## Configure
+
+Gordi reads `~/.config/gordi/config.json`. For a local OpenAI-compatible server:
+
+```json
+{
+  "base_url": "http://127.0.0.1:8080/v1",
+  "api_key": "anything-the-server-accepts",
+  "model": "your-model",
+  "context_window": 32768
+}
+```
+
+Set `context_window` to the model's real context length: compaction is measured against it.
+
+For a hosted API, set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or run `gordi` and use `/login`.
+`GORDI_MODEL` and `GORDI_BASE_URL` override the model and the endpoint.
+
+| Key | Meaning |
+|---|---|
+| `base_url`, `api_key`, `provider`, `model` | the endpoint and the model |
+| `max_tokens` | the most a single reply may write |
+| `context_window` | the model's whole context, in tokens |
+| `permission_mode` | where a session starts: `default`, `accept-edits`, `bypass` or `plan` |
+| `theme` | `dark`, `light` or `auto` |
+| `voice_mode` | `auto`, `on` or `off`; unset means no voice on this machine |
+| `stt_model`, `speech_model`, `speech_voice` | voice: transcription and speech go to the endpoint's `/audio/transcriptions` and `/audio/speech` (defaults `whisper-1`, `tts-1`) |
+| `suggest_next` | show your likely next message as ghost text; Tab takes it |
+| `compress_output` | run commands through [rtk](https://github.com/rtk-ai/rtk) when it knows them, so the model reads a summary |
+| `answer_tools` | tools whose results are answers to read whole, not cut to a line |
+| `telemetry_url` | a server to send usage events to (counts, durations, tool names; never prompts or replies); nothing is sent when unset |
+| `mcp_servers` | MCP servers to connect: `name`, `transport` (`stdio`, or `http` for plain HTTP JSON-RPC; `sse` is read as `http`), `command`/`args` or `url`, `env` |
+
+Instructions go in `GORDI.md` files: the machine's in `~/.config/gordi/GORDI.md`, then each
+directory's from your home down to where you work. They're part of the system prompt, which
+stays the same from turn to turn so a server's prompt cache can reuse it.
+
+Skills are folders holding a `SKILL.md` whose frontmatter has a `name` and a `description`:
+yours in `~/.config/gordi/skills/`, a project's in `.gordi/skills/`. Gordi lists them in its
+prompt and reads one when it applies.
+
+## Use
+
+```sh
+gordi                              # the terminal UI
+gordi -prompt "fix the failing test in ./parser"   # one prompt, printed, then exit
+gordi -session <id>                # resume a session
+```
+
+In the UI:
+
+- **Enter** sends; **Alt+Enter** adds a new line; **Ctrl+U** clears the input.
+- A message typed while Gordi works goes to it at its next step.
+- **Ctrl+O** shows every tool call in full; edits are shown as diffs.
+- **Ctrl+P** shows or hides the side panel.
+- **Shift+Tab** cycles the permission mode.
+- **Tab**, on an empty input, takes the suggested next message (with `suggest_next`).
+- `:name:` types an emoji; after `:` and two letters, matches show to pick from.
+- **Ctrl+R** records a spoken message, and replies can be spoken back.
+- **Esc** stops the turn, or stops the speech.
+- `!command` runs a shell command yourself; its output goes to the model at once, and the model
+  replies.
+- A path to an image in your message attaches the image.
+
+The commands:
+
+| Command | Does |
+|---|---|
+| `/help` | every command and key |
+| `/login` | sign in to Anthropic or OpenAI with an API key |
+| `/model`, `/config`, `/theme`, `/voice` | change settings for the session |
+| `/status`, `/cost`, `/card` | what the session is using, and what its prompt holds |
+| `/clear`, `/compact` | start over, or summarize the history now |
+| `/session list\|save\|load` | saved sessions (`/session-list` is short for `/session list`) |
+| `/mcp` | connect, add or remove MCP servers |
+| `/init` | write `.gordi/settings.json` for this project |
+| `/exit`, `/quit` | leave Gordi |
+
+## Permissions
+
+A call that changes something asks first, unless the mode or a rule says otherwise:
+
+| Mode | Behaviour |
+|---|---|
+| `default` | asks before edits and commands |
+| `accept-edits` | edits go ahead; commands still ask |
+| `bypass` | nothing asks |
+| `plan` | nothing runs; Gordi says what it would do |
+
+Rules in `~/.config/gordi/settings.json` and a project's `.gordi/settings.json` allow, deny or
+ask by tool, and by text the call's input contains. The user's file is read first, so a project
+can't allow what you denied. An ask rule asks in every mode, bypass included: use one for the
+commands that send anything off the machine.
+
+```json
+{
+  "rules": [{ "tool": "bash", "pattern": "git push", "decision": "ask" }],
+  "blockedTools": ["web_fetch"]
+}
+```
+
+## Long sessions
+
+When the history nears the context window, Gordi summarizes the oldest part in place. It asks
+the model at the end of the same conversation, so a prompt cache serves the history, and keeps
+the recent messages whole. Each summary is added as a section. Exact details are carried word
+for word: paths, addresses, numbers, decisions. The addresses and links you typed are copied by
+code.
+
+## Network
+
+Gordi reaches only what you configure, and the tools the model calls:
+
+- **Models**: the endpoint in `base_url`, or Anthropic's or OpenAI's API.
+- **web_search**: DuckDuckGo, with no key; Brave's search API instead when `BRAVE_API_KEY` is
+  set. `web_fetch` fetches the pages the model asks for.
+- **Telemetry**: off unless `telemetry_url` is set; then counts, durations and tool names go
+  to its `/events`, never prompts or replies. `GORDI_TELEMETRY=off` turns it off regardless.
+- **Voice**: recordings and the text to speak go to the configured endpoint's audio API.
+
+## Files
+
+- `~/.config/gordi/`: config, `GORDI.md`, skills, permission rules, UI preferences.
+- `.gordi/` in a project: its settings, permission rules, skills and the todo list.
+- `~/.local/share/gordi/`: sessions, memory, saved API keys, logs.
+
+Environment variables are `GORDI_*`.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
+
+Credits: the pixel gopher is drawn after the Go gopher, designed by Renée French and licensed
+under CC BY 4.0.
+
+Gordi isn't affiliated with or endorsed by Anthropic. It works with Claude through Anthropic's
+API.

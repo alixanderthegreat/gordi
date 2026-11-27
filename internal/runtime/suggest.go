@@ -1,0 +1,100 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/alixanderthegreat/gordi/internal/api"
+)
+
+// suggestAsk is the instruction added after the conversation for a next-prompt suggestion.
+const suggestAsk = "[Not from the user: a side request from the interface.] " +
+	"Write the user's most likely next message to the assistant, as the user would type it: " +
+	"one line of at most 20 words, in the user's voice, not the assistant's - don't answer or " +
+	"carry on the assistant's reply. No quotes, no explanation. If you can't tell, write nothing. " +
+	"Don't call a tool."
+
+// thinkRE is a reasoning model's thinking, when a server leaves it in the text.
+var thinkRE = regexp.MustCompile(`(?s)<think>.*?</think>`)
+
+// suggestMaxTokens leaves room to think: the suggestion asks as the turn does, thinking on when
+// the turn's is, so a server's cache of the conversation still matches.
+const suggestMaxTokens = 1024
+
+// SuggestNext asks for the user's likely next message after the turn that just ended, or ""
+// when there is none. It asks the main model on top of the conversation: the turn's own system
+// prompt, tools, messages and thinking, with the ask as one more message, so a server that
+// caches the conversation reads nearly all of it from cache, and the next turn still finds its
+// prompt cached. Asking a small model with an excerpt, or with thinking off, misses that cache,
+// and a small model's guesses were rarely used.
+// messages is a copy taken when the turn ended; the loop's own history is not touched.
+func (loop *ConversationLoop) SuggestNext(ctx context.Context, messages []api.Message) (string, error) {
+	if len(messages) == 0 || messages[len(messages)-1].Role != "assistant" {
+		return "", nil
+	}
+	ask := api.Message{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: suggestAsk}}}
+	req := api.CreateMessageRequest{
+		Model:     loop.Config.Model,
+		MaxTokens: suggestMaxTokens,
+		System:    loop.systemPrompt(),
+		Messages:  append(append([]api.Message(nil), messages...), ask),
+		Tools:     loop.allTools(),
+		Stream:    true,
+	}
+	ch, err := loop.Client.StreamResponse(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	text, cut, err := collectSuggestion(ch)
+	if err != nil || cut {
+		return "", err // a suggestion cut off by the token limit is never shown half-written
+	}
+	return cleanSuggestion(text), nil
+}
+
+// collectSuggestion is the reply's text, and whether the server stopped it at the token limit.
+func collectSuggestion(ch <-chan api.StreamEvent) (text string, cut bool, err error) {
+	var sb strings.Builder
+	for event := range ch {
+		switch event.Type {
+		case api.EventError:
+			err = errors.New(event.ErrorMessage)
+		case api.EventContentBlockDelta:
+			if event.Delta.Type == "text_delta" {
+				sb.WriteString(event.Delta.Text)
+			}
+		case api.EventMessageDelta:
+			if event.StopReason == "max_tokens" || event.Usage.FinishReason == "length" {
+				cut = true
+			}
+		}
+	}
+	return sb.String(), cut, err
+}
+
+// suggestMaxChars is the longest suggestion shown. Longer, it isn't one line the user would
+// type: it's the model carrying on the conversation, and cutting it showed half a sentence.
+const suggestMaxChars = 200
+
+// cleanSuggestion is the reply's first non-empty line, without quotes or a speaker label; ""
+// when that leaves nothing or the line runs past suggestMaxChars.
+func cleanSuggestion(s string) string {
+	s = thinkRE.ReplaceAllString(s, "")
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		for _, p := range []string{"Operator:", "operator:", "User:", "You:"} {
+			line = strings.TrimSpace(strings.TrimPrefix(line, p))
+		}
+		line = strings.TrimSpace(strings.Trim(line, "\"'`“”"))
+		if len([]rune(line)) > suggestMaxChars {
+			return ""
+		}
+		return line
+	}
+	return ""
+}
