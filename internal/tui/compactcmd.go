@@ -16,9 +16,9 @@ import (
 // theme instead of returning its cached (old-theme) output.
 func (m *Model) repaintHistory() {
 	m.md = newMDStore()
-	buf := RenderLogo(appVersion)
+	buf := ""
 	if m.loop.Session != nil && len(m.loop.Session.Messages) > 0 {
-		buf += "\n" + renderHistory(m.loop.Session.Messages, m.md)
+		buf += renderHistory(m.loop.Session.Messages, m.md)
 	}
 	m.viewBuf = buf
 }

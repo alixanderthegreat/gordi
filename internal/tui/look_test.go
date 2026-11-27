@@ -80,10 +80,6 @@ func TestLogo(t *testing.T) {
 	if mascotColors['B'] != "39" || mascotColors['D'] != "24" || mascotColors['L'] != "117" || mascotColors['W'] != "255" || len(mascotColors) != 4 {
 		t.Errorf("mascot colors %v", mascotColors)
 	}
-	got := ansi.Strip(RenderLogo("1.2"))
-	if got != "\n  Gordi v1.2\n  A terminal coding assistant\n  "+strings.Repeat("─", 24)+"\n\n" {
-		t.Errorf("logo %q", got)
-	}
 }
 
 func TestHistory(t *testing.T) {

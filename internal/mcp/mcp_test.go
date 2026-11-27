@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/version"
 )
 
 // fakeTransport answers each method from a table and records what was sent.
@@ -90,7 +92,7 @@ func TestClientHandshakeAndCalls(t *testing.T) {
 	}
 	init := asJSON(t, ft.sent[0]).(map[string]any)
 	wantParams := map[string]any{"protocolVersion": "2024-11-05", "capabilities": map[string]any{},
-		"clientInfo": map[string]any{"name": "gordi", "version": "0.1.0"}}
+		"clientInfo": map[string]any{"name": "gordi", "version": version.String()}}
 	if init["jsonrpc"] != "2.0" || init["method"] != "initialize" || init["id"] != float64(1) || fmt.Sprint(init["params"]) != fmt.Sprint(wantParams) {
 		t.Errorf("initialize request %v", init)
 	}

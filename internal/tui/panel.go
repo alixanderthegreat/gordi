@@ -25,7 +25,7 @@ func (m Model) panelInfo() []string {
 	lines = append(lines, rule)
 	if m.loop != nil {
 		lines = append(lines, headerStyle.Render(shortModel(m.cfg.Model)),
-			modelTagStyle.Render(m.cfg.ProviderName+" · v"+appVersion))
+			modelTagStyle.Render(m.cfg.ProviderName+" · "+appVersion))
 		if m.loop.PermManager != nil && m.loop.PermManager.Mode != permissions.ModeDefault {
 			lines = append(lines, modelTagStyle.Render("⚡ "+m.loop.PermManager.Mode.String()))
 		}

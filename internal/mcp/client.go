@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+
+	"github.com/alixanderthegreat/gordi/internal/version"
 )
 
 // protocolVersion is the MCP revision this client speaks.
@@ -51,7 +53,7 @@ func (c *Client) Initialize(ctx context.Context) error {
 	params := map[string]any{
 		"protocolVersion": protocolVersion,
 		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "gordi", "version": "0.1.0"},
+		"clientInfo":      map[string]any{"name": "gordi", "version": version.String()},
 	}
 	var result struct {
 		ServerInfo ServerInfo `json:"serverInfo"`
