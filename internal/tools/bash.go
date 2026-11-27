@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -30,6 +29,7 @@ func BashTool() api.Tool {
 			"A long job needs `timeout`, in seconds: the default is 120, the most 600. " +
 			"Read, search and change files with read_file, grep, glob and file_edit, not cat, sed or echo. " +
 			"Quote paths that contain spaces. " +
+			"To leave something running, background it with its output sent to a log: `server > /tmp/server.log 2>&1 &`. " +
 			"Never run `git reset --hard`, `push --force`, `checkout --`, `clean -f` or `branch -D` unless asked to.",
 		InputSchema: api.InputSchema{
 			Type: "object",
@@ -74,17 +74,25 @@ func ExecuteBash(input map[string]any) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
+	// The output goes to a file, not a pipe: a job left running in the background (`server &`)
+	// would hold a pipe open, keeping Run waiting, and die of SIGPIPE once it was closed. Unlinked
+	// at once, the file goes when the last process writing to it does.
+	out, err := os.CreateTemp("", "gordi-bash-*")
+	if err != nil {
+		return "", fmt.Errorf("bash: %w", err)
+	}
+	os.Remove(out.Name())
+	defer out.Close()
+
 	cmd := exec.CommandContext(ctx, "bash", "-c", command)
 	cmd.Env = rtkEnv(noPromptEnv(os.Environ()))
-	detach(cmd)                     // no terminal, and a timeout kills the whole group
-	cmd.WaitDelay = 2 * time.Second // a child holding the pipes can't keep Run waiting
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	detach(cmd) // no terminal, and a timeout kills the whole group
+	cmd.Stdout = out
+	cmd.Stderr = out
 
-	err := cmd.Run()
+	err = cmd.Run()
 
-	output := out.String()
+	output := readOutput(out)
 	if len(output) > maxOutputSize {
 		output = output[:maxOutputSize] + fmt.Sprintf("\n... [output truncated at %d characters; redirect the output to a file "+
 			"and read the part you need, e.g. `cmd > /tmp/out; sed -n 1,200p /tmp/out`]", maxOutputSize)
@@ -98,6 +106,14 @@ func ExecuteBash(input map[string]any) (string, error) {
 		return output, fmt.Errorf("command exited with error: %w", err)
 	}
 	return output, nil
+}
+
+// readOutput is what the command wrote to f, up to just past maxOutputSize, as it stood when bash
+// exited; a background job's later writes aren't returned.
+func readOutput(f *os.File) string {
+	b := make([]byte, maxOutputSize+1)
+	n, _ := f.ReadAt(b, 0)
+	return string(b[:n])
 }
 
 // noPromptEnv is env with git and ssh told never to prompt: the TUI owns the terminal, so a
