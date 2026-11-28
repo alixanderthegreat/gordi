@@ -100,10 +100,18 @@ func TestEmojiCompleteTyped(t *testing.T) {
 		t.Error("typing after Esc didn't bring the row back")
 	}
 
-	// The row takes the input's last line, not one more.
-	closed := strings.Count(typeText(shortcodeModel(), "ship").renderInputArea(), "\n")
-	if open := strings.Count(typeText(shortcodeModel(), ":chec").renderInputArea(), "\n"); open != closed {
-		t.Errorf("input area %d lines with the row, %d without", open+1, closed+1)
+	// The row goes under the input and the chat gives it up, so the frame keeps its height.
+	sized := func() Model {
+		mm, _ := shortcodeModel().Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+		return mm.(Model)
+	}
+	without, with := typeText(sized(), "ship"), typeText(sized(), ":chec")
+	closed, open := strings.Count(without.renderInputArea(), "\n"), strings.Count(with.renderInputArea(), "\n")
+	if open != closed+1 || with.viewport.Height != without.viewport.Height-1 {
+		t.Errorf("input area %d lines with the row, %d without; chat %d rows with, %d without", open+1, closed+1, with.viewport.Height, without.viewport.Height)
+	}
+	if a, b := strings.Count(with.View(), "\n"), strings.Count(without.View(), "\n"); a != b {
+		t.Errorf("frame %d lines with the row, %d without", a+1, b+1)
 	}
 }
 
