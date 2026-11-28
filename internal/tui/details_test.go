@@ -68,8 +68,10 @@ func TestCtrlTShowsTheThinking(t *testing.T) {
 	send(streamThinkingMsg{text: "Let me "}, streamThinkingMsg{text: long},
 		streamToolMsg{name: "bash", input: "ls", args: map[string]any{"command": "ls"}},
 		streamToolDoneMsg{name: "bash", result: "a"},
-		streamThinkingMsg{text: "Now the second thought."})
-	if len(m.thoughts) != 2 || !strings.HasPrefix(m.thoughts[0], "Let me weighing") {
+		streamThinkingMsg{text: "\n\n"}, // whitespace alone opens no block
+		streamDeltaMsg{text: "an answer"},
+		streamThinkingMsg{text: "Now the second"}, streamThinkingMsg{text: "\n\n"}, streamThinkingMsg{text: "thought."})
+	if len(m.thoughts) != 2 || !strings.HasPrefix(m.thoughts[0], "Let me weighing") || m.thoughts[1] != "Now the second\n\nthought." {
 		t.Fatalf("thoughts %q", m.thoughts)
 	}
 	key(tea.KeyCtrlT)
@@ -139,5 +141,17 @@ func TestFailedToolMarked(t *testing.T) {
 	plain := ansi.Strip(mm.(Model).streamBuf)
 	if !strings.Contains(plain, "✗ web_fetch → Error") || !strings.Contains(plain, "✓ web_fetch → URL") {
 		t.Errorf("marks:\n%s", plain)
+	}
+}
+
+// TestBlankThinkingShowsNothing: a turn whose thinking is only whitespace gets no "∴ thinking…"
+// header in the transcript and no block in Ctrl+T.
+func TestBlankThinkingShowsNothing(t *testing.T) {
+	m := voiceModel("off")
+	m.width, m.height, m.state = 100, 30, stateBusy
+	mm, _ := m.Update(streamThinkingMsg{text: "\n \n"})
+	m = mm.(Model)
+	if strings.Contains(ansi.Strip(m.streamBuf), "thinking") || len(m.thoughts) != 0 {
+		t.Errorf("blank thinking shown: %q, %d blocks", ansi.Strip(m.streamBuf), len(m.thoughts))
 	}
 }
