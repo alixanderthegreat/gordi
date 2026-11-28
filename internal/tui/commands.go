@@ -44,8 +44,7 @@ func (m Model) handleSlashCommand(cmd string) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case "/help":
-		m.state = stateHelp
-		return m, nil
+		return m.openHelp(), nil
 
 	case "/login":
 		m.state = stateLoginProvider

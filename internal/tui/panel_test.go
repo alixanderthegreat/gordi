@@ -41,7 +41,7 @@ func TestPanelTakesTheHeaderHintsAndStatus(t *testing.T) {
 	if strings.Contains(w, "Enter=send") || strings.Contains(w, "[openai] ") {
 		t.Errorf("wide: the hint or header row is still across the chat")
 	}
-	for _, want := range []string{"Coder-7B-Instruct", "openai · " + appVersion, "default", "session …", "Ctrl+O details"} {
+	for _, want := range []string{"Coder-7B-Instruct", "openai · " + appVersion, "default", "session …", "? help & keys"} {
 		if !strings.Contains(w, want) {
 			t.Errorf("wide: panel lacks %q", want)
 		}
@@ -83,14 +83,14 @@ func TestCtrlPPutsThePanelAway(t *testing.T) {
 	}
 	m := press(start())
 	v := ansi.Strip(m.View())
-	if m.viewport.Width != 130 || !strings.Contains(v, "Enter=send") || strings.Contains(v, "Ctrl+O details") {
-		t.Errorf("hidden: viewport %d wide, hint row %v, panel %v", m.viewport.Width, strings.Contains(v, "Enter=send"), strings.Contains(v, "Ctrl+O details"))
+	if m.viewport.Width != 130 || !strings.Contains(v, "Enter=send") || strings.Contains(v, "? help & keys") {
+		t.Errorf("hidden: viewport %d wide, hint row %v, panel %v", m.viewport.Width, strings.Contains(v, "Enter=send"), strings.Contains(v, "? help & keys"))
 	}
 	if !start().panelHidden {
 		t.Errorf("a new session didn't start with the panel away")
 	}
 	m = press(m)
-	if m.viewport.Width != 130-avatarCols || !strings.Contains(ansi.Strip(m.View()), "Ctrl+O details") {
+	if m.viewport.Width != 130-avatarCols || !strings.Contains(ansi.Strip(m.View()), "? help & keys") {
 		t.Errorf("shown again: viewport %d wide", m.viewport.Width)
 	}
 	if start().panelHidden {

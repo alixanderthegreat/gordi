@@ -146,13 +146,14 @@ type Model struct {
 	loginProvider string
 	loginKeyInput textinput.Model
 
-	voice    *voiceState
-	tools    []toolEntry
-	details  bool // the tool details screen is open
-	detailVP viewport.Model
-	queued   string // a command typed mid-turn, run when it ends
-	loop     *runtime.ConversationLoop
-	cfg      *runtime.Config
+	voice      *voiceState
+	tools      []toolEntry
+	details    bool // the tool details screen is open
+	helpScroll int  // the first help row shown, when help is taller than the screen
+	detailVP   viewport.Model
+	queued     string // a command typed mid-turn, run when it ends
+	loop       *runtime.ConversationLoop
+	cfg        *runtime.Config
 }
 
 // newInput builds the message box with its word-wise key bindings.
@@ -353,8 +354,7 @@ func (m Model) startTurn(text string) (tea.Model, tea.Cmd) {
 }
 
 // hintLine lists the chat screen's keys.
-const hintLine = "Enter=send  Alt+Enter=newline  Ctrl+U=clear  Shift+rightclick='select text'  Ctrl+O=tool details  " +
-	"Ctrl+P=panel  ↑↓=history  PgUp/PgDn=scroll  Shift+Tab=mode  !cmd=shell"
+const hintLine = "Enter=send  Alt+Enter=newline  Shift+Tab=mode  ?=help & keys"
 
 // View draws the current screen.
 func (m Model) View() string {
