@@ -12,7 +12,9 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.state == stateInput || m.state == stateBusy {
 		switch msg.Type {
 		case tea.KeyCtrlO:
-			return m.openDetails(), nil
+			return m.openDetails(detailTools), nil
+		case tea.KeyCtrlT:
+			return m.openDetails(detailThinking), nil
 		case tea.KeyCtrlP:
 			return m.togglePanel()
 		}

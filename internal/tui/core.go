@@ -150,8 +150,10 @@ type Model struct {
 
 	voice      *voiceState
 	tools      []toolEntry
-	details    bool // the tool details screen is open
-	helpScroll int  // the first help row shown, when help is taller than the screen
+	details    detailKind // the full-screen view open over the chat, if any (Ctrl+O, Ctrl+T)
+	thoughts   []string   // each thinking block seen this run, for Ctrl+T
+	thinking   bool       // the latest stream event was thinking: more goes in the same block
+	helpScroll int        // the first help row shown, when help is taller than the screen
 	detailVP   viewport.Model
 	queued     string // a command typed mid-turn, run when it ends
 	loop       *runtime.ConversationLoop
@@ -170,6 +172,7 @@ func newInput() textarea.Model {
 	// Ctrl+Backspace arrives as ^H (plain Backspace is DEL), so ctrl+h deletes a word.
 	ta.KeyMap.DeleteWordBackward.SetKeys("ctrl+h", "alt+backspace", "ctrl+w")
 	ta.KeyMap.DeleteCharacterBackward.SetKeys("backspace")
+	ta.KeyMap.TransposeCharacterBackward.SetKeys() // Ctrl+T is the thinking
 	return ta
 }
 
@@ -251,6 +254,10 @@ func (m Model) updateTurn(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if next, cmd, ok := m.handleVoiceMsg(msg); ok {
 		return next, cmd
+	}
+	switch msg.(type) {
+	case streamDeltaMsg, streamToolMsg, streamDoneMsg, streamErrMsg:
+		m.thinking = false // the thinking block ended; the next starts a new one
 	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -372,7 +379,7 @@ func (m Model) View() string {
 	if !m.ready {
 		return "Initializing…\n"
 	}
-	if m.details {
+	if m.details != noDetails {
 		return m.viewDetails()
 	}
 	switch m.state {
