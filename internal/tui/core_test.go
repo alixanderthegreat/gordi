@@ -16,7 +16,7 @@ import (
 )
 
 func TestCoreConstants(t *testing.T) {
-	if textareaRows != 3 {
+	if maxInputRows != 8 {
 		t.Error("constants")
 	}
 	order := []appState{stateInput, stateBusy, statePicker, stateHelp, statePermission, stateLoginProvider, stateLoginAPIKey, stateAskUser}
@@ -26,7 +26,7 @@ func TestCoreConstants(t *testing.T) {
 		}
 	}
 	ta := newInput()
-	if ta.Placeholder != inputPlaceholder || ta.CharLimit != 8192 || ta.ShowLineNumbers || ta.Height() != textareaRows {
+	if ta.Placeholder != inputPlaceholder || ta.CharLimit != 8192 || ta.ShowLineNumbers || ta.Height() != 1 {
 		t.Error("newInput")
 	}
 	if strings.Join(ta.KeyMap.WordForward.Keys(), ",") != "ctrl+right,alt+right,alt+f" || strings.Join(ta.KeyMap.WordBackward.Keys(), ",") != "ctrl+left,alt+left,alt+b" ||
@@ -152,17 +152,18 @@ func TestViews(t *testing.T) {
 
 	m.state = stateInput
 	h := m.height
-	if got := m.viewportHeight(); got != h-8 {
-		t.Errorf("viewport height %d, want %d", got, h-8)
+	if got := m.viewportHeight(); got != h-6 {
+		t.Errorf("viewport height %d, want %d", got, h-6)
 	}
 	m.height = 3
 	if m.viewportHeight() != 1 {
 		t.Error("viewport height floor")
 	}
 	m.height = h
-	m.textarea.SetValue("line one")
+	m.textarea.SetValue("line one\nline two")
+	m = m.fitInput()
 	area := plain(m.renderInputArea())
-	if !strings.HasPrefix(area, "> ") || !strings.Contains(area, "line one") || !strings.Contains(area, "\n  ") || strings.Count(area, "\n") != textareaRows-1 {
+	if !strings.HasPrefix(area, "> ") || !strings.Contains(area, "line one") || !strings.Contains(area, "line two") || strings.Count(area, "\n") != 1 {
 		t.Errorf("input area %q", area)
 	}
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})

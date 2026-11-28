@@ -22,7 +22,9 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/version"
 )
 
-const textareaRows = 3 // visible rows of the input box
+const maxInputRows = 8 // the input box grows with its text up to this many rows, then scrolls
+
+const maxTextRows = 8192 // no message wraps to more rows than it has characters (CharLimit)
 
 // appVersion is the running build, read from the binary: a tag, or a commit.
 var appVersion = version.String()
@@ -162,7 +164,7 @@ func newInput() textarea.Model {
 	ta.Placeholder = inputPlaceholder
 	ta.CharLimit = 8192
 	ta.ShowLineNumbers = false
-	ta.SetHeight(textareaRows)
+	ta.SetHeight(1)
 	ta.KeyMap.WordForward.SetKeys("ctrl+right", "alt+right", "alt+f")
 	ta.KeyMap.WordBackward.SetKeys("ctrl+left", "alt+left", "alt+b")
 	// Ctrl+Backspace arrives as ^H (plain Backspace is DEL), so ctrl+h deletes a word.
@@ -214,6 +216,15 @@ func (m Model) Init() tea.Cmd {
 
 // Update handles a message, then sends anything left waiting once the model is idle again.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	next, cmd := m.updateTurn(msg)
+	if nm, ok := next.(Model); ok {
+		next = nm.fitInput()
+	}
+	return next, cmd
+}
+
+// updateTurn handles a message, then sends whatever was waiting for the turn to end.
+func (m Model) updateTurn(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	nm, ok := next.(Model)
 	if !ok || nm.state != stateInput {
@@ -454,10 +465,6 @@ func (m Model) renderStatusBar() string {
 func (m Model) renderInputArea() string {
 	lines := strings.Split(m.textarea.View(), "\n")
 	completing := m.completing()
-	if completing && len(lines) > 1 {
-		// The extra row takes the last line's place, keeping the height.
-		lines = lines[:len(lines)-1]
-	}
 	for i := range lines {
 		if i == 0 {
 			lines[i] = inputPromptStyle.Render("> ") + lines[i]
@@ -471,9 +478,73 @@ func (m Model) renderInputArea() string {
 	return strings.Join(lines, "\n")
 }
 
+// inputRows is how many rows the input's text (or placeholder) takes, wrapped, from 1 up to the cap: a
+// quarter of the screen when that's less than maxInputRows. It walks a copy's cursor from
+// top to bottom, so the count is the textarea's own wrapping.
+func (m Model) inputRows() int {
+	limit := maxInputRows
+	if m.height > 0 {
+		limit = min(limit, max(m.height/4, 1))
+	}
+	if m.textarea.Value() == "" { // the placeholder, a suggestion maybe, shown whole
+		wrapped := ansi.Wordwrap(m.textarea.Placeholder, max(m.textarea.Width(), 1), "")
+		return min(strings.Count(wrapped, "\n")+1, limit)
+	}
+	c := m.textarea
+	atTop := func() bool { return c.Line() == 0 && c.LineInfo().RowOffset == 0 }
+	atBottom := func() bool {
+		li := c.LineInfo()
+		return c.Line() == c.LineCount()-1 && li.RowOffset >= li.Height-1
+	}
+	for i := 0; !atTop() && i < maxTextRows; i++ {
+		c.CursorUp()
+	}
+	rows := 1
+	for !atBottom() && rows < limit {
+		c.CursorDown()
+		rows++
+	}
+	return rows
+}
+
+// fitInput sizes the input box to its text (and the completions' row, when there is one),
+// giving the chat back what they don't need.
+func (m Model) fitInput() Model {
+	if rows := m.inputRows(); rows != m.textarea.Height() {
+		m.textarea.SetHeight(rows)
+		m.textarea = rescroll(m.textarea)
+	}
+	if m.ready {
+		m.viewport.Height = m.viewportHeight()
+	}
+	return m
+}
+
+// rescroll scrolls a resized textarea from the top again: it only ever scrolls to keep the
+// cursor in sight, so a box that grew would keep its first rows scrolled away. The cursor goes
+// to the top, the box follows it, and the cursor comes back to the same place.
+func rescroll(ta textarea.Model) textarea.Model {
+	li := ta.LineInfo()
+	col := li.StartColumn + li.ColumnOffset
+	up := 0
+	for ; !(ta.Line() == 0 && ta.LineInfo().RowOffset == 0) && up < maxTextRows; up++ {
+		ta.CursorUp()
+	}
+	ta, _ = ta.Update(nil)
+	for range up {
+		ta.CursorDown()
+	}
+	ta.SetCursor(col)
+	ta, _ = ta.Update(nil)
+	return ta
+}
+
 // viewportHeight is what's left for the chat after the fixed rows, at least 1.
 func (m Model) viewportHeight() int {
-	overhead := 5 + textareaRows // header, activity, divider, input, hint, status
+	overhead := 5 + m.textarea.Height() // header, activity, divider, input, hint, status
+	if m.completing() {
+		overhead++ // the completions' row under the input
+	}
 	if m.avatarShown() {
 		overhead -= 3 // the panel holds the header, hint and status
 	}
