@@ -167,9 +167,37 @@ func (m Model) onStreamDone(streamDoneMsg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(m.speakReplyCmd(), m.suggestCmd())
 }
 
-// onStreamWarn shows a warning from the runtime.
+// onStreamWarn shows a warning from the runtime in the turn's output, where it happened.
 func (m Model) onStreamWarn(msg streamWarnMsg) (tea.Model, tea.Cmd) {
-	m.viewBuf += renderBlock(warnStyle, "Warning: "+msg.text)
+	return m.streamLine(warnStyle.Render("Warning: " + msg.text))
+}
+
+// onStreamNote shows the runtime's note about the turn (a nudge, a call not run).
+func (m Model) onStreamNote(msg streamNoteMsg) (tea.Model, tea.Cmd) {
+	return m.streamLine(statusStyle.Render("· " + msg.text))
+}
+
+// onStreamCompacting says the history is being summarized: a request of its own, seconds long.
+func (m Model) onStreamCompacting() (tea.Model, tea.Cmd) {
+	m = m.setActivity("Compacting the history…", true)
+	return m, waitForStream(m.streamChan)
+}
+
+// onStreamCompacted marks the compaction in the transcript and keeps its summary in Ctrl+O.
+func (m Model) onStreamCompacted(msg streamCompactedMsg) (tea.Model, tea.Cmd) {
+	m.tools = append(m.tools, toolEntry{name: compactionEntry, result: msg.summary, done: true})
+	m = m.setActivity("Thinking…", true) // the turn's next request
+	return m.streamLine(statusStyle.Render("↻ compacted: older history summarized" + moreMark))
+}
+
+// streamLine adds a line of the runtime's own to the turn's output.
+func (m Model) streamLine(line string) (tea.Model, tea.Cmd) {
+	m = m.closeMarkdown()
+	m.hasStreamContent = true
+	if m.streamBuf != "" && !strings.HasSuffix(m.streamBuf, "\n") {
+		m.streamBuf += "\n"
+	}
+	m.streamBuf += line + "\n"
 	m = m.refreshViewport()
 	return m, waitForStream(m.streamChan)
 }

@@ -26,6 +26,14 @@ const (
 	TurnEventToolDraft
 	// TurnEventToolProgress reports a long-running tool's progress.
 	TurnEventToolProgress
+	// TurnEventNote is a line for the user about the turn, in Text: not the model's words.
+	TurnEventNote
+	// TurnEventWarning says, in Text, something went wrong that the turn goes on past.
+	TurnEventWarning
+	// TurnEventCompacting says the history is being summarized to fit the context.
+	TurnEventCompacting
+	// TurnEventCompacted carries, in Text, the summary that replaced the older history.
+	TurnEventCompacted
 )
 
 // PermDecision is the answer to a TurnEventPermissionAsk.

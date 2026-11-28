@@ -554,6 +554,14 @@ func turnEventMsg(ev runtime.TurnEvent) tea.Msg {
 		return streamPermAskMsg{name: ev.ToolName, input: ev.ToolInput, args: ev.ToolArgs, reply: ev.PermReply}
 	case runtime.TurnEventAskUser:
 		return streamAskUserMsg{question: ev.ToolInput, reply: ev.AskUserReply}
+	case runtime.TurnEventNote:
+		return streamNoteMsg{text: printable(ev.Text)}
+	case runtime.TurnEventWarning:
+		return streamWarnMsg{text: printable(ev.Text)}
+	case runtime.TurnEventCompacting:
+		return streamCompactingMsg{}
+	case runtime.TurnEventCompacted:
+		return streamCompactedMsg{summary: printable(ev.Text)}
 	}
 	return nil
 }

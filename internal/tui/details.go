@@ -77,6 +77,9 @@ type toolEntry struct {
 	done   bool
 }
 
+// compactionEntry names a compaction's place in the log: its summary, where the history was.
+const compactionEntry = "compaction: the summary that replaced the older history"
+
 // moreMark ends a line that was cut short, pointing at where the rest is.
 const moreMark = " [Ctrl+O]"
 
