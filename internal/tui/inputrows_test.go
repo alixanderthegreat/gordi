@@ -75,3 +75,35 @@ func TestInputGrowsWithItsText(t *testing.T) {
 		t.Errorf("long suggestion cut short:\n%s", area)
 	}
 }
+
+// TestInputAtTheWrapEdge: a line that exactly fills the box wraps the cursor onto a row of its
+// own. The box is two rows then, not the cap, and every character either side of the edge gives
+// the rows the textarea shows, with the cursor where the typing is.
+func TestInputAtTheWrapEdge(t *testing.T) {
+	mm, _ := shortcodeModel().Update(tea.WindowSizeMsg{Width: 100, Height: 60})
+	m := mm.(Model)
+	w := m.textarea.Width()
+	m = typeText(m, strings.Repeat("a", w-3))
+	for n := w - 3; n < w+3; n++ {
+		want := 1
+		if n >= w {
+			want = 2
+		}
+		if got := m.textarea.Height(); got != want {
+			t.Errorf("%d characters in a %d-wide box: %d rows, want %d", n, w, got, want)
+		}
+		if first := strings.Split(ansi.Strip(m.textarea.View()), "\n")[0]; !strings.Contains(first, "aaaa") {
+			t.Errorf("%d characters: the first row scrolled away: %q", n, first)
+		}
+		m = typeText(m, "b")
+	}
+	if !strings.HasSuffix(m.textarea.Value(), "bbbbbb") || m.textarea.LineInfo().RowOffset != 1 {
+		t.Errorf("typing across the edge went astray: %q", m.textarea.Value())
+	}
+	// The same edge on a second line, after a newline.
+	m = press(m, tea.KeyCtrlJ)
+	m = typeText(m, strings.Repeat("c", w))
+	if got := m.textarea.Height(); got != 4 {
+		t.Errorf("two lines over the edge: %d rows, want 4", got)
+	}
+}
