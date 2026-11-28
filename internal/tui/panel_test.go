@@ -60,8 +60,15 @@ func TestPanelTakesTheHeaderHintsAndStatus(t *testing.T) {
 			t.Errorf("narrow: a line of %d columns", ansi.StringWidth(line))
 		}
 	}
-	if wide.viewport.Height != narrow.viewport.Height+3 {
-		t.Errorf("viewport %d lines wide, %d narrow: want 3 more beside the panel", wide.viewport.Height, narrow.viewport.Height)
+	if wide.viewport.Height != narrow.viewport.Height+4 {
+		t.Errorf("viewport %d lines wide, %d narrow: want 4 more beside the panel", wide.viewport.Height, narrow.viewport.Height)
+	}
+	// Narrow, a rule under the input keeps the text off the hint row.
+	nl := strings.Split(n, "\n")
+	for i, line := range nl {
+		if strings.HasPrefix(line, "Enter=send") && (i < 1 || !strings.HasPrefix(nl[i-1], "───")) {
+			t.Errorf("no rule above the hint row: %q", nl[max(i-1, 0)])
+		}
 	}
 	if got := strings.Count(w, "\n"); got > 50 {
 		t.Errorf("wide view is %d lines on a 50-line terminal", got+1)
