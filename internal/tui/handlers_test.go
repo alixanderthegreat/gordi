@@ -42,13 +42,13 @@ func TestStreamHandlers(t *testing.T) {
 
 	mm, c := m.onStreamThinking(streamThinkingMsg{text: "pondering"})
 	m = mm.(Model)
-	if c == nil || !m.hasStreamContent || !strings.HasPrefix(plain(m.streamBuf), "∴ thinking…\npondering") {
+	if c == nil || !m.hasStreamContent || plain(m.streamBuf) != "∴ thinking [Ctrl+T]\n" {
 		t.Errorf("thinking: %q", plain(m.streamBuf))
 	}
 	mm, _ = m.onStreamThinking(streamThinkingMsg{text: " more"})
 	m = mm.(Model)
-	if strings.Count(plain(m.streamBuf), "∴ thinking…") != 1 {
-		t.Error("thinking header twice")
+	if plain(m.streamBuf) != "∴ thinking [Ctrl+T]\n" || m.thoughts[0] != "pondering more" {
+		t.Errorf("more of the same thinking should add nothing to the transcript: %q", plain(m.streamBuf))
 	}
 
 	mm, c = m.onStreamDelta(streamDeltaMsg{text: "Hello"})
