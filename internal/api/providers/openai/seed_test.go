@@ -32,3 +32,23 @@ func TestFreshSeed(t *testing.T) {
 		t.Errorf("four requests carried %d distinct seeds", len(seeds))
 	}
 }
+
+// TestCacheReadOnlySent: a read-only request carries kronk's cache_read_only; any other leaves
+// the field out, so a server that doesn't know it sees nothing new.
+func TestCacheReadOnlySent(t *testing.T) {
+	c := &Client{Model: "m"}
+	msgs := []api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: "hi"}}}}
+	for _, ro := range []bool{true, false} {
+		r, err := c.buildRequest(api.CreateMessageRequest{Messages: msgs, CacheReadOnly: ro})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(r)
+		var sent map[string]any
+		json.Unmarshal(b, &sent) //nolint:errcheck
+		got, present := sent["cache_read_only"]
+		if ro && got != true || !ro && present {
+			t.Errorf("CacheReadOnly %v sent %s", ro, b)
+		}
+	}
+}
