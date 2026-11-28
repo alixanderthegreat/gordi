@@ -57,6 +57,11 @@ func CompactSession(ctx context.Context, client api.APIClient, cfg *Config, sess
 	recent := retainRecent(history, cfg)
 	// Emails and URLs in the messages being dropped are kept as facts, word for word.
 	facts = append(facts, typedDetails(history[:len(history)-len(recent)])...)
+	// What the model retold from the earlier sections goes, and no secret stays in any (#28).
+	section = withoutRetold(maskCredentials(section), session.CompactionSections)
+	for i, s := range session.CompactionSections {
+		session.CompactionSections[i] = maskCredentials(s)
+	}
 	if section != "" {
 		session.CompactionSections = append(session.CompactionSections, section)
 	}
