@@ -392,22 +392,39 @@ func (m Model) View() string {
 		activity,
 		divider,
 		input,
-		statusStyle.Render(hintLine),
+		statusStyle.Render(fitWidth(hintLine, m.width)),
 		m.renderStatusBar(),
 	)
 }
 
-// renderHeader is the title line: version, provider and model, and a non-default permission mode.
+// renderHeader is the title line: the version and the permission mode, cut to the width. The model
+// is at the end of the status bar: a long name here pushed the mode off the screen.
 func (m Model) renderHeader() string {
-	h := headerStyle.Render("Gordi "+appVersion) +
-		modelTagStyle.Render(fmt.Sprintf("  [%s] %s", m.cfg.ProviderName, m.cfg.Model))
-	if m.loop != nil && m.loop.PermManager != nil && m.loop.PermManager.Mode != permissions.ModeDefault {
-		h += modelTagStyle.Render("  ⚡ " + m.loop.PermManager.Mode.String())
-	}
-	return h
+	return fitWidth(headerStyle.Render("Gordi "+appVersion)+modelTagStyle.Render("  "+m.modeLabel()), m.width)
 }
 
-// renderStatusBar is the bottom line: tokens, session, what keys do mid-turn, and voice.
+// fitWidth is s cut to width columns, with an ellipsis; width 0 (not yet known) leaves it whole.
+func fitWidth(s string, width int) string {
+	if width <= 0 {
+		return s
+	}
+	return ansi.Truncate(s, width, "…")
+}
+
+// modeLabel is the permission mode, always shown: "default", or "⚡ bypass" and the like.
+func (m Model) modeLabel() string {
+	mode := permissions.ModeDefault
+	if m.loop != nil && m.loop.PermManager != nil {
+		mode = m.loop.PermManager.Mode
+	}
+	if mode == permissions.ModeDefault {
+		return mode.String()
+	}
+	return "⚡ " + mode.String()
+}
+
+// renderStatusBar is the bottom line: tokens, session, what keys do mid-turn, voice, and last
+// the provider and model, which the cut to the width takes first.
 func (m Model) renderStatusBar() string {
 	const sep = "  │  "
 	session := "Session: " + m.loop.Session.ID
@@ -426,6 +443,7 @@ func (m Model) renderStatusBar() string {
 	if v := m.voiceStatus(); v != "" {
 		bar += sep + v
 	}
+	bar += sep + fmt.Sprintf("[%s] %s", m.cfg.ProviderName, shortModel(m.cfg.Model))
 	if m.width > 0 {
 		bar = ansi.Truncate(bar, m.width, "…")
 	}

@@ -121,19 +121,19 @@ func TestViews(t *testing.T) {
 		t.Skip("panel always shown at this size")
 	}
 	v := plain(m.View())
-	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=send  Alt+Enter=newline  Ctrl+U=clear", "!cmd=shell", "Session: ", "> "} {
+	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=send  Alt+Enter=newline  Ctrl+U=clear", "Session: ", "> "} {
 		if !strings.Contains(v, w) {
 			t.Errorf("chat view lacks %q", w)
 		}
 	}
 	m.loop.PermManager = permissions.NewManager(permissions.ModeBypassPermissions, nil)
-	if !strings.Contains(plain(m.renderHeader()), "  ⚡ bypass") {
-		t.Error("header mode")
+	if got := plain(m.renderHeader()); got != "Gordi "+appVersion+"  ⚡ bypass" {
+		t.Errorf("header %q", got)
 	}
 	m.width = 400 // room for the whole bar
 	m.inputTokens, m.cachedTokens, m.outputTokens, m.state, m.queued = 16974, 16801, 1234, stateBusy, ""
 	bar := plain(m.renderStatusBar())
-	if !strings.HasPrefix(bar, "Tokens: 16,974 in (16,801 cached) / 1,234 out  │  Session: ") || !strings.Contains(bar, "  │  Esc to cancel  │  Enter sends a message to its next step") {
+	if !strings.HasPrefix(bar, "Tokens: 16,974 in (16,801 cached) / 1,234 out  │  Session: ") || !strings.HasSuffix(bar, "  │  Esc to cancel  │  Enter sends a message to its next step  │  [openai] m") {
 		t.Errorf("status %q", bar)
 	}
 	m.queued = "/x"

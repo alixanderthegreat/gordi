@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/alixanderthegreat/gordi/internal/permissions"
 	"github.com/alixanderthegreat/gordi/internal/runtime"
 )
 
@@ -40,7 +41,7 @@ func TestPanelTakesTheHeaderHintsAndStatus(t *testing.T) {
 	if strings.Contains(w, "Enter=send") || strings.Contains(w, "[openai] ") {
 		t.Errorf("wide: the hint or header row is still across the chat")
 	}
-	for _, want := range []string{"Coder-7B-Instruct", "openai · " + appVersion, "session …", "Ctrl+O details"} {
+	for _, want := range []string{"Coder-7B-Instruct", "openai · " + appVersion, "default", "session …", "Ctrl+O details"} {
 		if !strings.Contains(w, want) {
 			t.Errorf("wide: panel lacks %q", want)
 		}
@@ -51,8 +52,13 @@ func TestPanelTakesTheHeaderHintsAndStatus(t *testing.T) {
 		}
 	}
 	narrow, n := view(90)
-	if !strings.Contains(n, "Enter=send") || !strings.Contains(n, "[openai] ") {
-		t.Errorf("narrow: the hint and header rows are gone")
+	if !strings.Contains(n, "Enter=send") || !strings.Contains(n, "Gordi "+appVersion+"  default") || !strings.Contains(n, "[openai] Coder-7B-Instruct") {
+		t.Errorf("narrow: the hint, header or status rows are gone")
+	}
+	for _, line := range strings.Split(n, "\n") {
+		if ansi.StringWidth(line) > 90 {
+			t.Errorf("narrow: a line of %d columns", ansi.StringWidth(line))
+		}
 	}
 	if wide.viewport.Height != narrow.viewport.Height+3 {
 		t.Errorf("viewport %d lines wide, %d narrow: want 3 more beside the panel", wide.viewport.Height, narrow.viewport.Height)
@@ -89,5 +95,32 @@ func TestCtrlPPutsThePanelAway(t *testing.T) {
 	}
 	if start().panelHidden {
 		t.Errorf("a new session didn't start with the panel back")
+	}
+}
+
+// TestLongModelLeavesTheModeInSight: without the panel, a long model name no longer pushes the
+// permission mode off the top line; the model goes at the end of the status bar, shortened.
+func TestLongModelLeavesTheModeInSight(t *testing.T) {
+	cfg := &runtime.Config{Model: "DavidAU/Qwen3.8-27B-TBrill-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q6_K", ProviderName: "openai"}
+	m := NewModel(cfg, runtime.NewConversationLoop(cfg, &recordingClient{}))
+	m.loop.PermManager = permissions.NewManager(permissions.ModeAcceptEdits, nil)
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	m = mm.(Model)
+	m.panelHidden = true
+	v := ansi.Strip(m.View())
+	top := strings.TrimRight(strings.SplitN(v, "\n", 2)[0], " ")
+	if top != "Gordi "+appVersion+"  ⚡ accept-edits" {
+		t.Errorf("top line %q", top)
+	}
+	if strings.Contains(v, "DavidAU/") || strings.Contains(v, "Q6_K") {
+		t.Errorf("the full model name is still on screen")
+	}
+	if !strings.Contains(v, "[openai] Qwen3.8-27B") {
+		t.Errorf("the model isn't in the status bar")
+	}
+	for _, line := range strings.Split(v, "\n") {
+		if ansi.StringWidth(line) > 80 {
+			t.Errorf("a line of %d columns: %q", ansi.StringWidth(line), line)
+		}
 	}
 }
