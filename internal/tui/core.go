@@ -403,6 +403,7 @@ func (m Model) View() string {
 		activity,
 		divider,
 		input,
+		divider, // the box's bottom edge, keeping the text off the hints
 		statusStyle.Render(fitWidth(hintLine, m.width)),
 		m.renderStatusBar(),
 	)
@@ -541,12 +542,12 @@ func rescroll(ta textarea.Model) textarea.Model {
 
 // viewportHeight is what's left for the chat after the fixed rows, at least 1.
 func (m Model) viewportHeight() int {
-	overhead := 5 + m.textarea.Height() // header, activity, divider, input, hint, status
+	overhead := 6 + m.textarea.Height() // header, activity, divider, input, divider, hint, status
 	if m.completing() {
 		overhead++ // the completions' row under the input
 	}
 	if m.avatarShown() {
-		overhead -= 3 // the panel holds the header, hint and status
+		overhead -= 4 // the panel holds the header, hint and status; nothing under the input needs a rule
 	}
 	return max(m.height-overhead, 1)
 }

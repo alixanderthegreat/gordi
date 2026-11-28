@@ -152,8 +152,8 @@ func TestViews(t *testing.T) {
 
 	m.state = stateInput
 	h := m.height
-	if got := m.viewportHeight(); got != h-6 {
-		t.Errorf("viewport height %d, want %d", got, h-6)
+	if got := m.viewportHeight(); got != h-7 {
+		t.Errorf("viewport height %d, want %d", got, h-7)
 	}
 	m.height = 3
 	if m.viewportHeight() != 1 {
