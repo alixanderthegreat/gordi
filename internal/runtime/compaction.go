@@ -117,21 +117,6 @@ func typedDetails(messages []api.Message) []string {
 	return out
 }
 
-// addFacts appends to facts each new one not already there, word for word.
-func addFacts(facts, more []string) []string {
-	seen := make(map[string]bool, len(facts))
-	for _, f := range facts {
-		seen[f] = true
-	}
-	for _, f := range more {
-		if !seen[f] {
-			seen[f] = true
-			facts = append(facts, f)
-		}
-	}
-	return facts
-}
-
 // summaryBudget is the most, in tokens, the summary's sections and its facts
 // may each take: a share of the compaction threshold, so the summary can't
 // crowd out the history it stands in front of.
