@@ -60,7 +60,14 @@ func (m Model) onStreamDelta(msg streamDeltaMsg) (tea.Model, tea.Cmd) {
 	return m, waitForStream(m.streamChan)
 }
 
-// onStreamThinking adds reasoning text, under a header the first time in a turn.
+// onStreamThinking keeps reasoning text for Ctrl+T, with one line in the transcript for each
+// stretch of it.
+// thinkingLine and thinkingMark are the transcript's line for a stretch of thinking.
+const (
+	thinkingLine = "∴ thinking"
+	thinkingMark = " [Ctrl+T]"
+)
+
 func (m Model) onStreamThinking(msg streamThinkingMsg) (tea.Model, tea.Cmd) {
 	if !m.thinking && strings.TrimSpace(msg.text) == "" {
 		// Whitespace on its own isn't thinking: it would open an empty block (and header).
@@ -68,11 +75,10 @@ func (m Model) onStreamThinking(msg streamThinkingMsg) (tea.Model, tea.Cmd) {
 	}
 	m = m.closeMarkdown()
 	m = m.setActivity("Thinking…", true)
-	if !m.hasStreamContent {
+	if !m.thinking { // a new stretch of thinking: one line here, the words in Ctrl+T
 		m.hasStreamContent = true
-		m.streamBuf += thinkingHeaderStyle.Render("∴ thinking…") + "\n"
+		m.streamBuf += thinkingHeaderStyle.Render(thinkingLine) + statusStyle.Render(thinkingMark) + "\n"
 	}
-	m.streamBuf += thinkingStyle.Render(msg.text)
 	m = m.recordThinking(msg.text)
 	m = m.refreshViewport()
 	return m, waitForStream(m.streamChan)

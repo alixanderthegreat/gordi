@@ -74,6 +74,9 @@ func TestCtrlTShowsTheThinking(t *testing.T) {
 	if len(m.thoughts) != 2 || !strings.HasPrefix(m.thoughts[0], "Let me weighing") || m.thoughts[1] != "Now the second\n\nthought." {
 		t.Fatalf("thoughts %q", m.thoughts)
 	}
+	if tr := ansi.Strip(m.streamBuf); strings.Count(tr, "∴ thinking [Ctrl+T]") != 2 || strings.Contains(tr, "weighing") || strings.Contains(tr, "second") {
+		t.Errorf("the transcript should have one line per stretch of thinking and none of its words:\n%s", tr)
+	}
 	key(tea.KeyCtrlT)
 	words := strings.Join(strings.Fields(ansi.Strip(m.detailContent())), " ")
 	if !strings.Contains(words, "FIRST END") || !strings.Contains(words, "∴ 2. Now the second thought.") {
@@ -144,7 +147,7 @@ func TestFailedToolMarked(t *testing.T) {
 	}
 }
 
-// TestBlankThinkingShowsNothing: a turn whose thinking is only whitespace gets no "∴ thinking…"
+// TestBlankThinkingShowsNothing: a turn whose thinking is only whitespace gets no "∴ thinking"
 // header in the transcript and no block in Ctrl+T.
 func TestBlankThinkingShowsNothing(t *testing.T) {
 	m := voiceModel("off")
