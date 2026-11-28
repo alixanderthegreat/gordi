@@ -206,6 +206,12 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 		return stopRetry, in, out, cached, nil
 	}
 
+	var said []string
+	for _, b := range turn.text {
+		said = append(said, b.Text)
+	}
+	copied := loop.repeats.echo(strings.Join(said, "\n"))
+
 	if turn.stopReason != "tool_use" {
 		return turn.stopReason, in, out, cached, nil
 	}
@@ -217,6 +223,19 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 			ids = append(ids, c.id)
 		}
 		return ids
+	}
+
+	// A copy of an earlier message: running its calls again only goes round again.
+	if copied {
+		if loop.repeats.echoes >= maxEchoes {
+			loop.appendToolResults(nil, unrunFrom(0), toolStoppedNote)
+			events <- TurnEvent{Type: TurnEventError, Err: fmt.Errorf(
+				"the model sent an earlier message again word for word, %d times; stopped it", loop.repeats.echoes)}
+			return "", 0, 0, 0, nil
+		}
+		loop.appendToolResults(nil, unrunFrom(0), echoNote)
+		events <- TurnEvent{Type: TurnEventThinkingDelta, Text: "\n\n[the model repeated an earlier message word for word: its calls weren't run]\n\n"}
+		return "tool_use", in, out, cached, nil
 	}
 	// cancelAt answers the calls from j on as cancelled, so the history stays valid after Esc.
 	cancelAt := func(j int) (string, int, int, int, error) {
