@@ -10,8 +10,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-
-	"github.com/alixanderthegreat/gordi/internal/permissions"
 )
 
 // The right panel under Gordi: what the header, the key hints and the status
@@ -26,9 +24,7 @@ func (m Model) panelInfo() []string {
 	if m.loop != nil {
 		lines = append(lines, headerStyle.Render(shortModel(m.cfg.Model)),
 			modelTagStyle.Render(m.cfg.ProviderName+" · "+appVersion))
-		if m.loop.PermManager != nil && m.loop.PermManager.Mode != permissions.ModeDefault {
-			lines = append(lines, modelTagStyle.Render("⚡ "+m.loop.PermManager.Mode.String()))
-		}
+		lines = append(lines, modelTagStyle.Render(m.modeLabel()))
 		if m.inputTokens > 0 || m.outputTokens > 0 {
 			lines = append(lines, statusStyle.Render("in  "+shortCount(m.inputTokens)))
 			if m.cachedTokens > 0 {
