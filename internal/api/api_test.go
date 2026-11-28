@@ -142,3 +142,12 @@ func TestAnthropicHTTPError(t *testing.T) {
 		t.Errorf("401: %v", err)
 	}
 }
+
+// TestCacheReadOnlyNotInAnthropicBody: the read-only flag is kronk's, not an Anthropic field;
+// the Anthropic API would reject the request if it were sent.
+func TestCacheReadOnlyNotInAnthropicBody(t *testing.T) {
+	b, err := json.Marshal(CreateMessageRequest{Model: "m", CacheReadOnly: true})
+	if err != nil || strings.Contains(string(b), "cache") || strings.Contains(string(b), "ReadOnly") {
+		t.Errorf("body %s, %v", b, err)
+	}
+}

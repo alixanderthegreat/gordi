@@ -69,4 +69,7 @@ func TestSuggestionAsksLikeTheTurn(t *testing.T) {
 	if cl.last.System != loop.systemPrompt() || len(cl.last.Tools) != len(loop.allTools()) {
 		t.Errorf("the request differs from a turn's: system %v, %d tools", cl.last.System == loop.systemPrompt(), len(cl.last.Tools))
 	}
+	if !cl.last.CacheReadOnly {
+		t.Error("the suggestion isn't read-only on the cache: the next turn would lose its cached prompt")
+	}
 }

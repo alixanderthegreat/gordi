@@ -20,15 +20,17 @@ const suggestAsk = "[Not from the user: a side request from the interface.] " +
 var thinkRE = regexp.MustCompile(`(?s)<think>.*?</think>`)
 
 // suggestMaxTokens leaves room to think: the suggestion asks as the turn does, thinking on when
-// the turn's is, so a server's cache of the conversation still matches.
+// the turn's is, so it reads the conversation from the server's cache.
 const suggestMaxTokens = 1024
 
 // SuggestNext asks for the user's likely next message after the turn that just ended, or ""
 // when there is none. It asks the main model on top of the conversation: the turn's own system
 // prompt, tools, messages and thinking, with the ask as one more message, so a server that
-// caches the conversation reads nearly all of it from cache, and the next turn still finds its
-// prompt cached. Asking a small model with an excerpt, or with thinking off, misses that cache,
-// and a small model's guesses were rarely used.
+// caches the conversation reads nearly all of it from cache. Asking a small model with an
+// excerpt, or with thinking off, misses that cache, and a small model's guesses were rarely used.
+// The request is read-only on the cache: kronk would otherwise store the ask as the
+// conversation's cached state, and the next turn, which never contains the ask, would re-read
+// the whole conversation.
 // messages is a copy taken when the turn ended; the loop's own history is not touched.
 func (loop *ConversationLoop) SuggestNext(ctx context.Context, messages []api.Message) (string, error) {
 	if len(messages) == 0 || messages[len(messages)-1].Role != "assistant" {
@@ -42,6 +44,8 @@ func (loop *ConversationLoop) SuggestNext(ctx context.Context, messages []api.Me
 		Messages:  append(append([]api.Message(nil), messages...), ask),
 		Tools:     loop.allTools(),
 		Stream:    true,
+
+		CacheReadOnly: true,
 	}
 	ch, err := loop.Client.StreamResponse(ctx, req)
 	if err != nil {

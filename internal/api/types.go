@@ -66,6 +66,12 @@ type CreateMessageRequest struct {
 	Messages  []Message `json:"messages"`
 	Tools     []Tool    `json:"tools,omitempty"`
 	Stream    bool      `json:"stream"`
+
+	// CacheReadOnly marks a side request (a suggestion) that must not change the
+	// server's cache of the conversation, so the conversation's next request still
+	// finds its prompt cached. Sent as kronk's cache_read_only by the OpenAI-compatible
+	// provider; never in the Anthropic body, where it isn't a field.
+	CacheReadOnly bool `json:"-"`
 }
 
 // StreamEventType names a streamed event.

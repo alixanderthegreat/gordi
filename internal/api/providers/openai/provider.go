@@ -157,6 +157,7 @@ type oaiRequest struct {
 	StreamOptions oaiStreamOptions `json:"stream_options"`
 	MaxTokens     int              `json:"max_tokens,omitempty"`
 	Seed          uint32           `json:"seed"`
+	CacheReadOnly bool             `json:"cache_read_only,omitempty"` // kronk: use the cache without changing it
 }
 
 // oaiChunk is one decoded streamed chunk.
@@ -217,6 +218,7 @@ func (c *Client) buildRequest(req api.CreateMessageRequest) (*oaiRequest, error)
 		Stream:        true,
 		StreamOptions: oaiStreamOptions{IncludeUsage: true},
 		MaxTokens:     req.MaxTokens,
+		CacheReadOnly: req.CacheReadOnly,
 		// A fresh seed each time, so a retry draws anew (kronk otherwise keeps one per conversation).
 		Seed: rand.Uint32(),
 	}
