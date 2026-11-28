@@ -48,7 +48,7 @@ const echoNote = "[Not run: this message repeats, word for word, one you already
 
 // echo records the text of a message the model sent and reports whether it repeats, word for
 // word, the text of an earlier one this exchange: a model that copies its own earlier answer
-// has started over (session-1795875399338030422, after a compaction mid-turn).
+// has started over (it happened after a compaction mid-turn).
 func (g *repeatGuard) echo(text string) bool {
 	text = strings.TrimSpace(text)
 	if len(text) < minEchoLen {

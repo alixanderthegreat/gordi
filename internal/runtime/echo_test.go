@@ -48,7 +48,7 @@ func (c *echoClient) StreamResponse(_ context.Context, req api.CreateMessageRequ
 }
 
 // TestVerbatimMessageIsNotRun: a model sending its own earlier message again word for word
-// (session-1795875399338030422, after a compaction mid-turn) has the copy's calls left unrun and
+// (seen after a compaction mid-turn) has the copy's calls left unrun and
 // reads why; a second copy in the turn stops it.
 func TestVerbatimMessageIsNotRun(t *testing.T) {
 	for name, run := range entryPoints {

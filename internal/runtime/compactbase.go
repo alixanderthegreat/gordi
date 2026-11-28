@@ -163,7 +163,7 @@ func buildTranscript(prevSummary string, messages []api.Message, words int) stri
 
 // continuationTail ends the continuation message: the summary tells what the user asked for,
 // and without this a model read the request kept below it as still to do, started over, and
-// copied its own earlier answer (session-1795875399338030422).
+// copied its own earlier answer.
 const continuationTail = "\n\nThe messages after this one are the latest part of the conversation, kept as they were, " +
 	"and what they did is done: carry on from the last of them, and don't redo it.]"
 
