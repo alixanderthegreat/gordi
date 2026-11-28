@@ -28,7 +28,7 @@ func TestToolDetailsHaveItAll(t *testing.T) {
 
 	mm, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	m = mm.(Model)
-	if !m.details {
+	if m.details != detailTools {
 		t.Fatal("Ctrl+O should open the details")
 	}
 	log := ansi.Strip(renderToolLog(m.tools))
@@ -36,8 +36,68 @@ func TestToolDetailsHaveItAll(t *testing.T) {
 		t.Errorf("details missing the whole command or output")
 	}
 	mm, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if mm.(Model).details {
+	if mm.(Model).details != noDetails {
 		t.Errorf("Esc should close the details, not cancel the turn")
+	}
+}
+
+// TestCtrlTShowsTheThinking: Ctrl+T opens every thinking block of the run in full, one per stretch
+// of thinking, follows new thinking while open, closes on Ctrl+T, and trades places with Ctrl+O.
+func TestCtrlTShowsTheThinking(t *testing.T) {
+	m := voiceModel("off")
+	m.width, m.height, m.state = 100, 30, stateBusy
+	send := func(msgs ...tea.Msg) {
+		for _, msg := range msgs {
+			mm, _ := m.Update(msg)
+			m = mm.(Model)
+		}
+	}
+	key := func(k tea.KeyType) { send(tea.KeyMsg{Type: k}) }
+	send(tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	key(tea.KeyCtrlT)
+	if m.details != detailThinking || !strings.Contains(ansi.Strip(m.View()), "No thinking yet") {
+		t.Fatalf("Ctrl+T with no thinking: details %d\n%s", m.details, ansi.Strip(m.View()))
+	}
+	key(tea.KeyCtrlT)
+	if m.details != noDetails {
+		t.Fatal("a second Ctrl+T should close it")
+	}
+
+	long := strings.Repeat("weighing it up ", 100) + "FIRST END"
+	send(streamThinkingMsg{text: "Let me "}, streamThinkingMsg{text: long},
+		streamToolMsg{name: "bash", input: "ls", args: map[string]any{"command": "ls"}},
+		streamToolDoneMsg{name: "bash", result: "a"},
+		streamThinkingMsg{text: "Now the second thought."})
+	if len(m.thoughts) != 2 || !strings.HasPrefix(m.thoughts[0], "Let me weighing") {
+		t.Fatalf("thoughts %q", m.thoughts)
+	}
+	key(tea.KeyCtrlT)
+	words := strings.Join(strings.Fields(ansi.Strip(m.detailContent())), " ")
+	if !strings.Contains(words, "FIRST END") || !strings.Contains(words, "∴ 2. Now the second thought.") {
+		t.Errorf("thinking view missing a block:\n%s", words)
+	}
+	send(streamThinkingMsg{text: " LIVE TAIL"})
+	if !strings.Contains(ansi.Strip(m.View()), "LIVE TAIL") {
+		t.Errorf("the open view didn't follow new thinking")
+	}
+
+	key(tea.KeyCtrlO)
+	if m.details != detailTools || !strings.Contains(ansi.Strip(m.View()), "Tool calls") {
+		t.Errorf("Ctrl+O in the thinking view should switch to the tool calls")
+	}
+	key(tea.KeyCtrlT)
+	if m.details != detailThinking {
+		t.Errorf("Ctrl+T in the tool calls should switch back")
+	}
+	for _, line := range strings.Split(ansi.Strip(m.View()), "\n") {
+		if ansi.StringWidth(line) > m.width {
+			t.Errorf("a line of %d columns", ansi.StringWidth(line))
+		}
+	}
+	key(tea.KeyEsc)
+	if m.details != noDetails || m.state != stateBusy {
+		t.Errorf("Esc should close the view and leave the turn running")
 	}
 }
 

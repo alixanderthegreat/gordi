@@ -21,8 +21,8 @@ func (m Model) onWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	} else {
 		m = m.resizeViewport()
 	}
-	if m.details {
-		m = m.openDetails() // redraw the details view at the new size
+	if m.details != noDetails {
+		m = m.openDetails(m.details) // redraw the details view at the new size
 	}
 	return m.startAvatar()
 }
@@ -30,7 +30,7 @@ func (m Model) onWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 // onMouse sends the wheel to whichever view is showing.
 func (m Model) onMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
-	if m.details {
+	if m.details != noDetails {
 		m.detailVP, cmd = m.detailVP.Update(msg)
 	} else {
 		m.viewport, cmd = m.viewport.Update(msg)
@@ -40,7 +40,7 @@ func (m Model) onMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 
 // onKey gives the key to the details view when it's open, otherwise to handleKey.
 func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.details {
+	if m.details != noDetails {
 		return m.handleDetailsKey(msg)
 	}
 	return m.handleKey(msg)
@@ -69,6 +69,7 @@ func (m Model) onStreamThinking(msg streamThinkingMsg) (tea.Model, tea.Cmd) {
 		m.streamBuf += thinkingHeaderStyle.Render("∴ thinking…") + "\n"
 	}
 	m.streamBuf += thinkingStyle.Render(msg.text)
+	m = m.recordThinking(msg.text)
 	m = m.refreshViewport()
 	return m, waitForStream(m.streamChan)
 }

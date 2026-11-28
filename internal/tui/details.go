@@ -15,7 +15,59 @@ import (
 
 // details.go: Ctrl+O, every tool call of the session in full. The transcript shows each call in a
 // line - its input cut at 300 characters, its result at 500 - and a "…" there can't be opened, so a
-// long answer or a command's output past that was gone. This view has all of it.
+// long answer or a command's output past that was gone. This view has all of it. Ctrl+T is the
+// same view of the model's thinking.
+
+// detailKind is which full-screen view is open over the chat.
+type detailKind int
+
+const (
+	noDetails      detailKind = iota
+	detailTools               // Ctrl+O: every tool call
+	detailThinking            // Ctrl+T: every thinking block
+)
+
+// detailKey is the key that opens (and closes) each view.
+var detailKey = map[detailKind]string{detailTools: "ctrl+o", detailThinking: "ctrl+t"}
+
+// recordThinking adds streamed thinking to the latest block, or starts one, and keeps an open
+// Ctrl+T view following it.
+func (m Model) recordThinking(text string) Model {
+	if !m.thinking || len(m.thoughts) == 0 {
+		m.thoughts = append(m.thoughts, "")
+	}
+	m.thinking = true
+	m.thoughts[len(m.thoughts)-1] += text
+	if m.details == detailThinking {
+		follow := m.detailVP.AtBottom()
+		m.detailVP.SetContent(m.detailContent())
+		if follow {
+			m.detailVP.GotoBottom()
+		}
+	}
+	return m
+}
+
+// renderThoughts is every thinking block of this run, numbered, oldest first.
+func renderThoughts(thoughts []string) string {
+	if len(thoughts) == 0 {
+		return statusStyle.Render("No thinking yet. Thinking is shown as it streams and never saved, so a resumed session's earlier thinking isn't here.")
+	}
+	var sb strings.Builder
+	for i, t := range thoughts {
+		sb.WriteString(thinkingHeaderStyle.Render(fmt.Sprintf("∴ %d.", i+1)) + "\n" + thinkingStyle.Render(strings.TrimSpace(t)) + "\n\n")
+	}
+	return sb.String()
+}
+
+// detailContent is the open view's text, wrapped to the width.
+func (m Model) detailContent() string {
+	text := renderToolLog(m.tools)
+	if m.details == detailThinking {
+		text = renderThoughts(m.thoughts)
+	}
+	return wrapAtSpaces(text, max(m.width, 20))
+}
 
 // toolEntry is one tool call: what it was given and what it said.
 type toolEntry struct {
@@ -87,20 +139,27 @@ func toolsFromHistory(messages []api.Message) []toolEntry {
 	return out
 }
 
-// openDetails shows the log, scrolled to the latest call.
-func (m Model) openDetails() Model {
-	m.details = true
+// openDetails shows a view (the tool calls or the thinking), scrolled to the latest.
+func (m Model) openDetails(kind detailKind) Model {
+	m.details = kind
 	m.detailVP = viewport.New(m.width, max(m.height-2, 1))
-	m.detailVP.SetContent(wrapAtSpaces(renderToolLog(m.tools), max(m.width, 20)))
+	m.detailVP.SetContent(m.detailContent())
 	m.detailVP.GotoBottom()
 	return m
 }
 
-// handleDetailsKey: Esc, q or Ctrl+O close; the rest scrolls.
+// handleDetailsKey: Esc, q or the view's own key close it; the other view's key switches to
+// it; the rest scrolls.
 func (m Model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc", "q", "ctrl+o":
-		m.details = false
+	key := msg.String()
+	for kind, k := range detailKey {
+		if key == k && kind != m.details {
+			return m.openDetails(kind), nil
+		}
+	}
+	switch key {
+	case "esc", "q", detailKey[m.details]:
+		m.details = noDetails
 		return m, nil
 	case "ctrl+c":
 		return m, tea.Quit
@@ -117,7 +176,11 @@ func (m Model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) viewDetails() string {
-	title := headerStyle.Render("Tool calls") + statusStyle.Render(fmt.Sprintf("  %d this session  │  ↑↓ PgUp/PgDn scroll  │  Esc closes", len(m.tools)))
+	title := headerStyle.Render("Tool calls") + statusStyle.Render(fmt.Sprintf("  %d this session  │  ↑↓ PgUp/PgDn scroll  │  Ctrl+T thinking  │  Esc closes", len(m.tools)))
+	if m.details == detailThinking {
+		title = headerStyle.Render("Thinking") + statusStyle.Render(fmt.Sprintf("  %d this run  │  ↑↓ PgUp/PgDn scroll  │  Ctrl+O tool calls  │  Esc closes", len(m.thoughts)))
+	}
+	title = fitWidth(title, m.width)
 	return lipgloss.JoinVertical(lipgloss.Left, title, m.detailVP.View(), statusStyle.Render(fmt.Sprintf("%3.f%%", m.detailVP.ScrollPercent()*100)))
 }
 

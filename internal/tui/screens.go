@@ -197,6 +197,7 @@ var helpKeys = []helpSection{
 		{"Shift+Tab", "permission mode: default → accept-edits → bypass → plan"},
 		{"PgUp / PgDn", "scroll the conversation"},
 		{"Ctrl+O", "every tool call in full"},
+		{"Ctrl+T", "the thinking in full"},
 		{"Ctrl+P", "show or hide the side panel"},
 		{"Ctrl+R", "record; the transcript lands in the input"},
 		{"Shift+right-click", "select text to copy"},
