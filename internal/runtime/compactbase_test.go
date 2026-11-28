@@ -130,11 +130,11 @@ func TestBuildTranscript(t *testing.T) {
 
 func TestContinuationAndToolResults(t *testing.T) {
 	m := GetContinuationMessage("did X\nthen Y")
-	want := continuationPrefix + " to stay within context limits.\n\nSummary of prior context:\ndid X\nthen Y\n\nContinuing from here.]"
+	want := continuationPrefix + " to stay within context limits.\n\nSummary of prior context:\ndid X\nthen Y" + continuationTail
 	if m.Role != "user" || len(m.Content) != 1 || m.Content[0].Type != "text" || m.Content[0].Text != want {
 		t.Errorf("continuation %+v", m)
 	}
-	if GetContinuationMessage("x {REASON:max} y").Content[0].Text == continuationPrefix+" to stay within context limits.\n\nSummary of prior context:\nx {REASON:max} y\n\nContinuing from here.]" {
+	if GetContinuationMessage("x {REASON:max} y").Content[0].Text == continuationPrefix+" to stay within context limits.\n\nSummary of prior context:\nx {REASON:max} y"+continuationTail {
 		t.Error("reason tags not defused")
 	}
 	tr := api.ContentBlock{Type: "tool_result"}

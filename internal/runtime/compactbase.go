@@ -161,11 +161,17 @@ func buildTranscript(prevSummary string, messages []api.Message, words int) stri
 	return sb.String()
 }
 
+// continuationTail ends the continuation message: the summary tells what the user asked for,
+// and without this a model read the request kept below it as still to do, started over, and
+// copied its own earlier answer (session-1795875399338030422).
+const continuationTail = "\n\nThe messages after this one are the latest part of the conversation, kept as they were, " +
+	"and what they did is done: carry on from the last of them, and don't redo it.]"
+
 // GetContinuationMessage is the user message that stands in for the history
 // after a compaction. Mode tags quoted in the summary are defused.
 func GetContinuationMessage(summary string) api.Message {
 	text := continuationPrefix + " to stay within context limits.\n\nSummary of prior context:\n" +
-		DefuseReasonTags(summary) + "\n\nContinuing from here.]"
+		DefuseReasonTags(summary) + continuationTail
 	return api.Message{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: text}}}
 }
 

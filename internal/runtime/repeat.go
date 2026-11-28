@@ -28,8 +28,41 @@ const repeatNote = "\n\n[You made this same call just before, and its result is 
 // of the last repeatWindow calls run: a result that changed (polling, a test
 // rerun after an edit) is progress, not a repeat.
 type repeatGuard struct {
-	recent  []string // tool, input and result of the latest calls, oldest first
-	repeats int      // how many calls in a row have been repeats
+	recent  []string        // tool, input and result of the latest calls, oldest first
+	repeats int             // how many calls in a row have been repeats
+	said    map[string]bool // the paragraphs the model has said this exchange (echo)
+	echoes  int             // how many of its messages copied an earlier one
+}
+
+// minEchoLen is the shortest text echo counts: a paragraph said again word for word is a copy,
+// "Let me check." said again is not.
+const minEchoLen = 200
+
+// maxEchoes is how many copies an exchange takes before it ends: the first is answered with
+// echoNote, the second stops it.
+const maxEchoes = 2
+
+// echoNote answers each call of a message that copied an earlier one; the calls aren't run.
+const echoNote = "[Not run: this message repeats, word for word, one you already sent earlier in this conversation, " +
+	"and that one's calls were already run - their results are above. Don't start over: carry on from the latest result.]"
+
+// echo records the text of a message the model sent and reports whether it repeats, word for
+// word, the text of an earlier one this exchange: a model that copies its own earlier answer
+// has started over (session-1795875399338030422, after a compaction mid-turn).
+func (g *repeatGuard) echo(text string) bool {
+	text = strings.TrimSpace(text)
+	if len(text) < minEchoLen {
+		return false
+	}
+	if g.said[text] {
+		g.echoes++
+		return true
+	}
+	if g.said == nil {
+		g.said = map[string]bool{}
+	}
+	g.said[text] = true
+	return false
 }
 
 // observe records a call that ran and reports how many calls in a row,
