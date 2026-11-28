@@ -55,12 +55,15 @@ type (
 		name, result string
 		failed       bool
 	}
-	streamToolDraftMsg struct{ key, text string }
-	streamUsageMsg     struct{ inputTokens, outputTokens, cachedTokens int }
-	streamDoneMsg      struct{}
-	streamErrMsg       struct{ err error }
-	streamWarnMsg      struct{ text string }
-	streamPermAskMsg   struct {
+	streamToolDraftMsg  struct{ key, text string }
+	streamUsageMsg      struct{ inputTokens, outputTokens, cachedTokens int }
+	streamDoneMsg       struct{}
+	streamErrMsg        struct{ err error }
+	streamWarnMsg       struct{ text string }
+	streamNoteMsg       struct{ text string }
+	streamCompactingMsg struct{}
+	streamCompactedMsg  struct{ summary string }
+	streamPermAskMsg    struct {
 		name, input string
 		args        map[string]any
 		reply       chan runtime.PermDecision
@@ -256,7 +259,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return next, cmd
 	}
 	switch msg.(type) {
-	case streamDeltaMsg, streamToolMsg, streamDoneMsg, streamErrMsg:
+	case streamDeltaMsg, streamToolMsg, streamDoneMsg, streamErrMsg, streamNoteMsg, streamWarnMsg, streamCompactedMsg:
 		m.thinking = false // the thinking block ended; the next starts a new one
 	}
 	switch msg := msg.(type) {
@@ -284,6 +287,12 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onStreamDone(msg)
 	case suggestionMsg:
 		return m.showSuggestion(msg), nil
+	case streamNoteMsg:
+		return m.onStreamNote(msg)
+	case streamCompactingMsg:
+		return m.onStreamCompacting()
+	case streamCompactedMsg:
+		return m.onStreamCompacted(msg)
 	case streamWarnMsg:
 		return m.onStreamWarn(msg)
 	case streamPermAskMsg:

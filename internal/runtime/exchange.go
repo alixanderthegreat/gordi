@@ -88,14 +88,16 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 	for {
 		// Tool rounds grow the history, so compaction is checked before every request.
 		if ShouldCompact(loop.Compaction.LastInputTokens, loop.Session.Messages, loop.Config) {
+			events <- TurnEvent{Type: TurnEventCompacting}
 			summary, err := CompactSession(ctx, loop.Client, loop.Config, loop.Session, loop.systemPrompt(), loop.allTools())
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "[compact] warning: %v\n", err)
+				events <- TurnEvent{Type: TurnEventWarning, Text: fmt.Sprintf("couldn't compact the history, so it goes on in full: %v", err)}
 			} else {
 				loop.Compaction.CompactionCount++
 				loop.stats.compactions++
 				loop.Session.Messages = append([]api.Message{GetContinuationMessage(summary)}, loop.Session.Messages...)
 				loop.Compaction.LastInputTokens = 0
+				events <- TurnEvent{Type: TurnEventCompacted, Text: summary}
 			}
 		}
 
@@ -135,7 +137,7 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 				Role:    "user",
 				Content: []api.ContentBlock{{Type: "text", Text: promiseNudge}},
 			})
-			events <- TurnEvent{Type: TurnEventThinkingDelta, Text: "\n\n[the reply ended on a promise: nudged once to do it or report]\n\n"}
+			events <- TurnEvent{Type: TurnEventNote, Text: "the reply ended on a promise: nudged once to do it or report"}
 			continue
 		}
 		break
@@ -234,7 +236,7 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 			return "", 0, 0, 0, nil
 		}
 		loop.appendToolResults(nil, unrunFrom(0), echoNote)
-		events <- TurnEvent{Type: TurnEventThinkingDelta, Text: "\n\n[the model repeated an earlier message word for word: its calls weren't run]\n\n"}
+		events <- TurnEvent{Type: TurnEventNote, Text: "the model repeated an earlier message word for word: its calls weren't run"}
 		return "tool_use", in, out, cached, nil
 	}
 	// cancelAt answers the calls from j on as cancelled, so the history stays valid after Esc.
@@ -364,6 +366,12 @@ func (loop *ConversationLoop) SendMessage(ctx context.Context, userText string) 
 			ev.PermReply <- PermDecisionDeny
 		case TurnEventAskUser:
 			ev.AskUserReply <- tools.AskUserFallback(ev.ToolInput).Content[0].Text
+		case TurnEventNote: // Gordi's own lines go to stderr; stdout is the reply
+			fmt.Fprintf(os.Stderr, "[note] %s\n", ev.Text)
+		case TurnEventWarning:
+			fmt.Fprintf(os.Stderr, "[warning] %s\n", ev.Text)
+		case TurnEventCompacted:
+			fmt.Fprintln(os.Stderr, "[compact] older history summarized")
 		case TurnEventError:
 			failed = ev.Err
 		case TurnEventDone:

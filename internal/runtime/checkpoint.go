@@ -35,7 +35,7 @@ func (loop *ConversationLoop) checkpoint(events chan<- TurnEvent) {
 	err := loop.SaveCurrentSession()
 	if err != nil && !loop.saveFailed {
 		loop.saveFailed = true
-		events <- TurnEvent{Type: TurnEventThinkingDelta, Text: fmt.Sprintf("\n[session not saved: %v - it's still in memory; /session save to try again]\n", err)}
+		events <- TurnEvent{Type: TurnEventWarning, Text: fmt.Sprintf("session not saved: %v - it's still in memory; /session save to try again", err)}
 	}
 	if err == nil {
 		loop.saveFailed = false

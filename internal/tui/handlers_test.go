@@ -87,7 +87,7 @@ func TestStreamHandlers(t *testing.T) {
 	}
 	mm, c = m.onStreamWarn(streamWarnMsg{text: "careful"})
 	m = mm.(Model)
-	if c == nil || !strings.Contains(plain(m.viewBuf), "Warning: careful") {
+	if c == nil || !strings.Contains(plain(m.streamBuf), "Warning: careful") {
 		t.Error("warn")
 	}
 
