@@ -62,6 +62,10 @@ func (m Model) onStreamDelta(msg streamDeltaMsg) (tea.Model, tea.Cmd) {
 
 // onStreamThinking adds reasoning text, under a header the first time in a turn.
 func (m Model) onStreamThinking(msg streamThinkingMsg) (tea.Model, tea.Cmd) {
+	if !m.thinking && strings.TrimSpace(msg.text) == "" {
+		// Whitespace on its own isn't thinking: it would open an empty block (and header).
+		return m, waitForStream(m.streamChan)
+	}
 	m = m.closeMarkdown()
 	m = m.setActivity("Thinking…", true)
 	if !m.hasStreamContent {
