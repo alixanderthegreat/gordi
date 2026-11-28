@@ -121,7 +121,7 @@ func TestHelp(t *testing.T) {
 	}
 	view := ansi.Strip(m.viewHelp())
 	for _, w := range []string{"Gordi — Commands", "/login", "/model", "/voice", "/config", "/init", "/theme", "/status", "/card", "/mcp", "/cost",
-		"/clear", "/compact", "/session", "/session-list", "/help", "/exit", "/quit", "Alt+Enter", "Ctrl+U", "PgUp", "Ctrl+O", "Ctrl+R", "Shift+Tab", "!", "Ctrl+C"} {
+		"/clear", "/compact", "/session", "/help", "/exit", "/quit", "Alt+Enter", "Ctrl+U", "PgUp", "Ctrl+O", "Ctrl+R", "Shift+Tab", "!", "Ctrl+C"} {
 		if !strings.Contains(view, w) {
 			t.Errorf("help lacks %q", w)
 		}
@@ -316,5 +316,60 @@ func TestWaitForStream(t *testing.T) {
 	}
 	if _, ok := next().(streamDoneMsg); !ok {
 		t.Error("closed")
+	}
+}
+
+// TestHelpFitsTheScreen: the help panel is never taller or wider than the terminal; when its
+// entries don't fit it scrolls, and every entry can be reached.
+func TestHelpFitsTheScreen(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {100, 30}, {130, 40}, {200, 60}, {60, 15}} {
+		m := cmdModel(t)
+		mm, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m = mm.(Model).openHelp()
+		seen := ""
+		for range 40 {
+			view := ansi.Strip(m.viewHelp())
+			lines := strings.Split(view, "\n")
+			if len(lines) > size[1] {
+				t.Errorf("%dx%d: help is %d rows", size[0], size[1], len(lines))
+			}
+			for _, l := range lines {
+				if ansi.StringWidth(l) > size[0] {
+					t.Errorf("%dx%d: a help row is %d wide", size[0], size[1], ansi.StringWidth(l))
+					break
+				}
+			}
+			seen += view
+			mm, _ = m.handleHelpKey(key(tea.KeyPgDown))
+			m = mm.(Model)
+		}
+		for _, w := range []string{"/login", "/mcp", "/session", "/exit", "Ctrl+C", "Shift+right-click"} {
+			if !strings.Contains(seen, w) {
+				t.Errorf("%dx%d: %q never shows, scrolling", size[0], size[1], w)
+			}
+		}
+	}
+}
+
+// TestQuestionMarkOpensHelp: ? on an empty input opens help, and is an ordinary character in a
+// message or mid-turn.
+func TestQuestionMarkOpensHelp(t *testing.T) {
+	m := readyModel(t)
+	mm, _ := m.handleKey(runeKey("?"))
+	if mm.(Model).state != stateHelp {
+		t.Fatalf("? on an empty input: state %v", mm.(Model).state)
+	}
+	if mm, _ = mm.(Model).handleKey(runeKey("?")); mm.(Model).state != stateInput {
+		t.Errorf("? didn't close help")
+	}
+	m.textarea.SetValue("why")
+	mm, _ = m.handleKey(runeKey("?"))
+	if mm.(Model).state != stateInput || mm.(Model).textarea.Value() != "why?" {
+		t.Errorf("? in a message: state %v, input %q", mm.(Model).state, mm.(Model).textarea.Value())
+	}
+	m.textarea.SetValue("")
+	m.state = stateBusy
+	if mm, _ = m.handleKey(runeKey("?")); mm.(Model).state == stateHelp {
+		t.Errorf("? mid-turn opened help")
 	}
 }

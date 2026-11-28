@@ -25,6 +25,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.takeSuggestion(), nil
 		}
 	}
+	// ? on an empty input opens help; anywhere else it's just a ?. Not mid-turn: closing help
+	// goes back to the input.
+	if m.state == stateInput && msg.String() == "?" && m.textarea.Value() == "" && !m.completing() {
+		return m.openHelp(), nil
+	}
 
 	// Shift+Tab cycles the permission mode on every screen but the API key entry.
 	if msg.Type == tea.KeyShiftTab && m.state != stateLoginAPIKey {

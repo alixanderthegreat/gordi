@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/alixanderthegreat/gordi/internal/auth"
 	"github.com/alixanderthegreat/gordi/internal/runtime"
@@ -127,13 +128,30 @@ func markedLine(selected bool, text string) string {
 // --- help ---------------------------------------------------------------------
 
 func (m Model) handleHelpKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	page := max(m.helpRows()-1, 1)
 	switch {
 	case msg.Type == tea.KeyCtrlC:
 		return m, tea.Quit
-	case msg.Type == tea.KeyEsc, msg.Type == tea.KeyEnter, msg.String() == "q":
+	case msg.Type == tea.KeyEsc, msg.Type == tea.KeyEnter, msg.String() == "q", msg.String() == "?":
 		m.state = stateInput
+	case msg.Type == tea.KeyUp, msg.String() == "k":
+		m.helpScroll--
+	case msg.Type == tea.KeyDown, msg.String() == "j":
+		m.helpScroll++
+	case msg.Type == tea.KeyPgUp:
+		m.helpScroll -= page
+	case msg.Type == tea.KeyPgDown, msg.Type == tea.KeySpace:
+		m.helpScroll += page
 	}
+	m.helpScroll = min(max(m.helpScroll, 0), max(len(m.helpBody())-m.helpRows(), 0))
 	return m, nil
+}
+
+// openHelp shows the help panel from its top.
+func (m Model) openHelp() Model {
+	m.state = stateHelp
+	m.helpScroll = 0
+	return m
 }
 
 // helpSection is a titled group of entries in the help panel.
@@ -142,65 +160,125 @@ type helpSection struct {
 	entries [][2]string // what to type or press, and what it does
 }
 
-var helpSections = []helpSection{
-	{"Auth & provider", [][2]string{
+var helpCommands = []helpSection{
+	{"Auth & model", [][2]string{
 		{"/login", "sign in to a provider with an API key"},
-	}},
-	{"Model & config", [][2]string{
 		{"/model", "pick the model from a list"},
-		{"/voice [auto|on|off]", "show or set spoken replies"},
-		{"/config", "show the settings"},
-		{"/config <key>", "show one setting"},
-		{"/config <key> <value>", "change one setting"},
-		{"/init", "write .gordi/settings.json for this project"},
-		{"/theme dark|light|auto", "switch the colour theme"},
-		{"/status", "provider, model, session and mode at a glance"},
-		{"/card", "what this session's prompt is made of"},
-		{"/mcp [add|remove|connect|disconnect]", "list or manage MCP servers"},
+		{"/status", "provider, model, session and mode"},
 		{"/cost", "tokens used so far"},
+		{"/card", "what this session's prompt is made of"},
+	}},
+	{"Settings", [][2]string{
+		{"/config [key [value]]", "show the settings, one, or change one"},
+		{"/init", "write .gordi/settings.json here"},
+		{"/theme dark|light|auto", "the colour theme"},
+		{"/voice [auto|on|off]", "spoken replies"},
+		{"/mcp [add|remove|connect|disconnect]", "MCP servers"},
 	}},
 	{"Session", [][2]string{
 		{"/clear", "start the conversation over"},
 		{"/compact", "summarise older history to free context"},
-		{"/session list", "list saved sessions"},
-		{"/session save [name]", "save this session"},
-		{"/session load <name>", "load a saved session"},
-		{"/session-list", "same as /session list"},
+		{"/session list|save|load", "saved sessions: save [name], load <name>"},
+		{"/help or ?", "this panel"},
+		{"/exit or /quit", "leave Gordi"},
 	}},
-	{"Other", [][2]string{
-		{"/help", "this panel"},
-		{"/exit / /quit", "leave Gordi"},
-	}},
+}
+
+var helpKeys = []helpSection{
 	{"Keys", [][2]string{
 		{"Enter", "send the message"},
 		{"Alt+Enter", "new line (Ctrl+N too)"},
 		{"Ctrl+U", "clear the input"},
-		{"Tab", "take the suggested next message, on an empty input"},
-		{":name:", "an emoji by its shortcode; after : and two letters, matches show (Tab or Enter inserts)"},
 		{"↑ / ↓", "input history, from the top row"},
+		{"Tab", "take the suggested next message"},
+		{":name:", "an emoji by its shortcode"},
+		{"!<command>", "run a shell command; the model reads the output"},
+		{"Esc", "stop the turn, or stop speech"},
+		{"Shift+Tab", "permission mode: default → accept-edits → bypass → plan"},
 		{"PgUp / PgDn", "scroll the conversation"},
 		{"Ctrl+O", "every tool call in full"},
 		{"Ctrl+P", "show or hide the side panel"},
 		{"Ctrl+R", "record; the transcript lands in the input"},
-		{"Esc", "stop the turn, or stop speech"},
-		{"Shift+Tab", "cycle permission mode: default → accept-edits → bypass → plan"},
-		{"!<command>", "run a shell command yourself; the model reads its output and replies"},
+		{"Shift+right-click", "select text to copy"},
 		{"Ctrl+C", "exit"},
 	}},
 }
 
-func (m Model) viewHelp() string {
-	var lines []string
-	lines = append(lines, headerStyle.Render("Gordi — Commands"), "")
-	for _, s := range helpSections {
-		lines = append(lines, statusStyle.Render(s.title))
-		for _, e := range s.entries {
-			lines = append(lines, "  "+userLabelStyle.Render(e[0])+"  "+e[1])
-		}
-		lines = append(lines, "")
+// helpKeyMax is the widest key that sets the help's description column; a wider one sits on its
+// own row.
+const helpKeyMax = 22
+
+// helpWidth is the help box's width: wide enough for two columns when the terminal is.
+func (m Model) helpWidth() int {
+	if m.width >= 110 {
+		return min(m.width-4, 150)
 	}
-	lines = append(lines, statusStyle.Render("Esc, Enter or q closes this panel"))
-	box := helpBoxStyle.Width(min(80, m.width-4)).Render(strings.Join(lines, "\n"))
+	return max(min(80, m.width-4), 20)
+}
+
+// helpRows is how many rows of the help body fit: the screen less the box's border, padding,
+// title and footer.
+func (m Model) helpRows() int { return max(m.height-8, 3) }
+
+// helpBody is the help panel's sections laid out for its width: commands beside keys when there
+// is room, one under the other when not.
+func (m Model) helpBody() []string {
+	inner := m.helpWidth() - 4 // the box's padding
+	column := func(sections []helpSection, w int) string {
+		keyW := 0 // the description column, after the widest key that's not too wide
+		for _, s := range sections {
+			for _, e := range s.entries {
+				if kw := ansi.StringWidth(e[0]); kw <= helpKeyMax {
+					keyW = max(keyW, kw)
+				}
+			}
+		}
+		descW := max(w-4-keyW, 10)
+		indent := strings.Repeat(" ", 4+keyW)
+		var lines []string
+		for i, s := range sections {
+			if i > 0 {
+				lines = append(lines, "")
+			}
+			lines = append(lines, statusStyle.Render(s.title))
+			for _, e := range s.entries {
+				desc := strings.Split(ansi.Wordwrap(e[1], descW, ""), "\n")
+				kw := ansi.StringWidth(e[0])
+				if kw > keyW { // a long key gets its own row, the description under it
+					lines = append(lines, "  "+userLabelStyle.Render(e[0]))
+				} else {
+					lines = append(lines, "  "+userLabelStyle.Render(e[0])+strings.Repeat(" ", keyW-kw+2)+desc[0])
+					desc = desc[1:]
+				}
+				for _, d := range desc {
+					lines = append(lines, indent+d)
+				}
+			}
+		}
+		return lipgloss.NewStyle().Width(w).Render(strings.Join(lines, "\n"))
+	}
+	var body string
+	if m.width >= 110 {
+		left := (inner - 3) / 2
+		body = lipgloss.JoinHorizontal(lipgloss.Top, column(helpCommands, left), "   ", column(helpKeys, inner-3-left))
+	} else {
+		body = column(append(append([]helpSection{}, helpCommands...), helpKeys...), inner)
+	}
+	return strings.Split(body, "\n")
+}
+
+func (m Model) viewHelp() string {
+	body := m.helpBody()
+	rows := m.helpRows()
+	footer := "Esc, Enter, q or ? closes"
+	if len(body) > rows {
+		top := min(m.helpScroll, len(body)-rows)
+		body = body[top : top+rows]
+		footer = fmt.Sprintf("↑↓ PgUp PgDn scroll (%d–%d of %d) · ", top+1, top+rows, len(m.helpBody())) + footer
+	}
+	lines := append([]string{headerStyle.Render("Gordi — Commands"), ""}, body...)
+	lines = append(lines, "", statusStyle.Render(fitWidth(footer, m.helpWidth()-4)))
+	box := helpBoxStyle.Width(m.helpWidth()).Render(strings.Join(lines, "\n"))
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
 }
 

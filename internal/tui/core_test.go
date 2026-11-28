@@ -121,7 +121,7 @@ func TestViews(t *testing.T) {
 		t.Skip("panel always shown at this size")
 	}
 	v := plain(m.View())
-	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=send  Alt+Enter=newline  Ctrl+U=clear", "Session: ", "> "} {
+	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=send  Alt+Enter=newline  Shift+Tab=mode  ?=help", "Session: ", "> "} {
 		if !strings.Contains(v, w) {
 			t.Errorf("chat view lacks %q", w)
 		}
