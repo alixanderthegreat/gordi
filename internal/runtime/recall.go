@@ -5,23 +5,23 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/alixanderthegreat/gordi/internal/paths"
 	"github.com/alixanderthegreat/gordi/internal/recall"
 )
 
-// recall.go: the recall part of the cue card (#32). With GORDI_RECALL=1, each message you send is
+// recall.go: the recall part of the cue card (#32). With recall on, each message you send is
 // first looked up in the library - code in this repository, what was said in past sessions - and
 // the hits go ahead of it, after the per-turn context. They sit at the end of the prompt, so the
 // cached prefix (system prompt, history) is unchanged: only the card and the message are new.
 // Off, nothing is asked and nothing is added.
 
-// newRecaller is the loop's Recaller, or nil when GORDI_RECALL isn't 1 or no library address can
-// be worked out (GORDI_LIBRARY_URL, else base_url's host with /library).
+// newRecaller is the loop's Recaller, or nil when recall is off ("recall" in config.json, or
+// GORDI_RECALL) or no library address can be worked out (library_url or GORDI_LIBRARY_URL, else
+// base_url's host with /library).
 func newRecaller(cfg *Config, workDir string) *recall.Recaller {
-	if paths.Env("RECALL") != "1" || cfg == nil {
+	if cfg == nil || !cfg.Recall {
 		return nil
 	}
-	url := recall.LibraryURL(paths.Env("LIBRARY_URL"), cfg.BaseURL)
+	url := recall.LibraryURL(cfg.LibraryURL, cfg.BaseURL)
 	if url == "" {
 		return nil
 	}

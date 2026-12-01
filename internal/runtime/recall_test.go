@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -128,22 +130,53 @@ func TestRecall_onTheCueCard(t *testing.T) {
 }
 
 func TestNewRecaller_theSwitch(t *testing.T) {
-	cfg := &Config{BaseURL: "http://127.0.0.1:8080/v1"}
-	t.Setenv("GORDI_LIBRARY_URL", "")
-	t.Setenv("GORDI_RECALL", "")
-	if newRecaller(cfg, ".") != nil {
-		t.Error("on with GORDI_RECALL unset")
+	if newRecaller(&Config{BaseURL: "http://127.0.0.1:8080/v1"}, ".") != nil {
+		t.Error("on with recall off")
 	}
-	t.Setenv("GORDI_RECALL", "1")
-	r := newRecaller(cfg, ".")
+	r := newRecaller(&Config{Recall: true, BaseURL: "http://127.0.0.1:8080/v1"}, ".")
 	if r == nil || r.URL != "http://127.0.0.1:8080/library" {
-		t.Fatalf("GORDI_RECALL=1: %+v", r)
+		t.Fatalf("recall on: %+v", r)
 	}
-	if newRecaller(&Config{}, ".") != nil {
+	if newRecaller(&Config{Recall: true}, ".") != nil {
 		t.Error("on with no library address to be had")
 	}
-	t.Setenv("GORDI_LIBRARY_URL", "http://lib.example/library")
-	if r := newRecaller(&Config{}, "."); r == nil || r.URL != "http://lib.example/library" {
-		t.Errorf("GORDI_LIBRARY_URL not used: %+v", r)
+	if r := newRecaller(&Config{Recall: true, LibraryURL: "http://lib.example/library"}, "."); r == nil || r.URL != "http://lib.example/library" {
+		t.Errorf("library_url not used: %+v", r)
+	}
+}
+
+// TestRecallConfig: "recall" and "library_url" come from config.json, and GORDI_RECALL (1 or 0)
+// and GORDI_LIBRARY_URL override them.
+func TestRecallConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GORDI_RECALL", "")
+	t.Setenv("GORDI_LIBRARY_URL", "")
+	write := func(body string) {
+		p := filepath.Join(home, ".config/gordi/config.json")
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"base_url": "http://127.0.0.1:8080/v1"}`)
+	if c := LoadConfig(); c.Recall || c.LibraryURL != "" {
+		t.Errorf("no key: recall %v, library_url %q; want off and empty", c.Recall, c.LibraryURL)
+	}
+	write(`{"base_url": "http://127.0.0.1:8080/v1", "recall": true, "library_url": "http://lib.example/library"}`)
+	if c := LoadConfig(); !c.Recall || c.LibraryURL != "http://lib.example/library" {
+		t.Errorf("from the file: recall %v, library_url %q", c.Recall, c.LibraryURL)
+	}
+	t.Setenv("GORDI_RECALL", "0")
+	if LoadConfig().Recall {
+		t.Error("GORDI_RECALL=0 didn't turn the file's recall off")
+	}
+	write(`{"base_url": "http://127.0.0.1:8080/v1"}`)
+	t.Setenv("GORDI_RECALL", "1")
+	t.Setenv("GORDI_LIBRARY_URL", "http://other.example/library")
+	if c := LoadConfig(); !c.Recall || c.LibraryURL != "http://other.example/library" {
+		t.Errorf("env over an unset file: recall %v, library_url %q", c.Recall, c.LibraryURL)
 	}
 }
