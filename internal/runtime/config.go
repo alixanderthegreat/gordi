@@ -60,6 +60,8 @@ type Config struct {
 	AnswerTools    []string
 	SuggestNext    bool
 	CompressOutput bool
+	Recall         bool   // the recall part of the cue card (recall.go)
+	LibraryURL     string // where recall searches; empty: base_url's host with /library
 }
 
 // LoadConfig builds the config: defaults, then the global config file, then the environment.
@@ -99,6 +101,8 @@ func LoadConfig() *Config {
 		cfg.SpeechVoice = g.SpeechVoice
 		cfg.SuggestNext = g.SuggestNext
 		cfg.CompressOutput = g.CompressOutput
+		cfg.Recall = g.Recall
+		cfg.LibraryURL = g.LibraryURL
 		cfg.Theme = g.Theme
 		for _, s := range g.MCPServers {
 			own = append(own, MCPServerConfig(s))
@@ -141,5 +145,15 @@ func applyEnv(cfg *Config) {
 	}
 	if n, err := strconv.Atoi(paths.Env("CONTEXT_WINDOW")); err == nil && n > 0 {
 		cfg.ContextWindow = n
+	}
+	// GORDI_RECALL forces recall either way, so one session can take either arm of a comparison.
+	switch paths.Env("RECALL") {
+	case "1":
+		cfg.Recall = true
+	case "0":
+		cfg.Recall = false
+	}
+	if v := paths.Env("LIBRARY_URL"); v != "" {
+		cfg.LibraryURL = v
 	}
 }

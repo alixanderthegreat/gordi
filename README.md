@@ -154,8 +154,9 @@ Gordi reaches only what you configure, and the tools the model calls:
 - **Telemetry**: off unless `telemetry_url` is set; then counts, durations and tool names go
   to its `/events`, never prompts or replies. `GORDI_TELEMETRY=off` turns it off regardless.
 - **Voice**: recordings and the text to speak go to the configured endpoint's audio API.
-- **Recall**: off unless `GORDI_RECALL=1`. Each message you send then goes, as a search query, to a
-  library service (`GORDI_LIBRARY_URL`, else `base_url`'s host with `/library`). Its hits, meaning
+- **Recall**: off unless `"recall": true` is in `config.json`. `GORDI_RECALL=1` or `0` overrides it
+  for one session. Each message you send then goes, as a search query, to a library service
+  (`library_url` or `GORDI_LIBRARY_URL`, else `base_url`'s host with `/library`). Its hits, meaning
   code in this repository and what was said in past sessions, are put ahead of the message as
   context. They're one part of the cue card, so `/card` shows what they cost. If the library is
   unreachable, the turn goes ahead without them.

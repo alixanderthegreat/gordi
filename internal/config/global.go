@@ -65,6 +65,11 @@ type GlobalConfig struct {
 	// `go test` as `rtk go test` - so the model reads a summary of the output, not all of it.
 	// Needs rtk on PATH. Off unless set.
 	CompressOutput bool `json:"compress_output"`
+	// Recall puts the library's hits for each message ahead of it, as context: code in the
+	// repository and what was said in past sessions. Off unless set; GORDI_RECALL=1 or 0 overrides.
+	Recall bool `json:"recall"`
+	// LibraryURL is the library recall searches. Empty means base_url's host with /library.
+	LibraryURL string `json:"library_url"`
 	// MCPServers are the MCP servers Gordi starts or reaches. They are the only ones it uses.
 	MCPServers []MCPServer `json:"mcp_servers"`
 }
