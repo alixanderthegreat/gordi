@@ -49,7 +49,7 @@ func (loop *ConversationLoop) systemPrompt() string {
 }
 
 // appendUserMessage adds the user's message to the session, led by what changes per turn:
-// the project context and the notes from ! commands.
+// the project context, the recall card when it's on (recall.go), and the notes from ! commands.
 func (loop *ConversationLoop) appendUserMessage(userText string) {
 	text := userText
 	if notes := loop.takeShellNotes(); notes != "" {
@@ -58,6 +58,9 @@ func (loop *ConversationLoop) appendUserMessage(userText string) {
 		} else {
 			text = notes + "\n\n" + text
 		}
+	}
+	if r := loop.takeRecall(); r != "" {
+		text = r + "\n\n" + text
 	}
 	if loop.CtxAssembler != nil {
 		if ctx := loop.CtxAssembler.Assemble(); ctx != "" {
@@ -76,6 +79,7 @@ func (loop *ConversationLoop) appendUserMessage(userText string) {
 func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText string, events chan<- TurnEvent) error {
 	loop.closeDanglingToolUses()
 	loop.startTurnStats(userText)
+	loop.prepareRecall(ctx, userText)
 	loop.appendUserMessage(userText)
 	loop.checkpoint(events)
 	loop.emitCard()

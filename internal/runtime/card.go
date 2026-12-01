@@ -61,6 +61,7 @@ func (loop *ConversationLoop) cardView() cardView {
 		{"tool schemas", v.toolsTokens, plural(len(loop.allTools()), "tool")},
 		{"compaction summary", len(summary) / charsPerToken, plural(loop.Session.CompactionCount, "compaction") + " this session"},
 		{"history", EstimateTokens(loop.Session.Messages), plural(v.historyMsgs, "message") + imagesDetail(v.images)},
+		loop.recallPart(),
 	}
 	return v
 }
@@ -115,6 +116,12 @@ func (loop *ConversationLoop) emitCard() {
 		"history_messages":    v.historyMsgs,
 		"history_tokens":      v.parts[6].Tokens,
 		"images":              v.images,
+		"recall_on":           loop.Recall != nil,
+		"recall_tokens":       loop.lastRecall.Tokens,
+		"recall_code_hits":    loop.lastRecall.CodeHits,
+		"recall_session_hits": loop.lastRecall.SessionHits,
+		"recall_ms":           loop.lastRecall.Elapsed.Milliseconds(),
+		"recall_failed":       loop.lastRecall.Err != nil,
 	})
 }
 
