@@ -194,16 +194,20 @@ func renderSummary(sections, facts []string) string {
 }
 
 // retainRecent picks the messages kept verbatim after compaction: at most
-// cfg.CompactionKeepRecent, and no more than half the compaction threshold in
-// tokens. A count alone kept whatever the last few messages held - a couple of
-// file or page reads could leave the history over the threshold right after
-// compacting, so every round-trip compacted again and threw the cache away.
-// Tool results too big for that budget are cut down to their start.
+// cfg.CompactionKeepRecent, and no more than a quarter of the compaction
+// threshold in tokens. A count alone kept whatever the last few messages held -
+// a couple of file or page reads could leave the history over the threshold
+// right after compacting, so every round-trip compacted again and threw the
+// cache away. And everything kept is prefilled again: the compacted history is
+// a new prefix, so the turn after a compaction starts cold, and on a model
+// whose prefill is slow its wait grows with what was kept (half the threshold,
+// ~18k tokens on a 65k window, was a minute; greatproject #1318). Tool results
+// over an eighth of the threshold are cut down to their start.
 func retainRecent(messages []api.Message, cfg *Config) []api.Message {
-	budget := compactionThreshold(cfg) / 2
+	budget, resultMax := compactionThreshold(cfg)/4, compactionThreshold(cfg)/8
 	start, used := len(messages), 0
 	for start > 0 && len(messages)-start < cfg.CompactionKeepRecent {
-		msg := trimToolResults(messages[start-1], budget/4)
+		msg := trimToolResults(messages[start-1], resultMax)
 		n := EstimateTokens([]api.Message{msg})
 		if used+n > budget && start < len(messages) {
 			break
@@ -219,7 +223,7 @@ func retainRecent(messages []api.Message, cfg *Config) []api.Message {
 	}
 	recent := make([]api.Message, 0, len(messages)-start)
 	for _, msg := range messages[start:] {
-		recent = append(recent, trimToolResults(msg, budget/4))
+		recent = append(recent, trimToolResults(msg, resultMax))
 	}
 	return recent
 }
