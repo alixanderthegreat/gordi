@@ -41,14 +41,20 @@ func TestReadFile(t *testing.T) {
 	}
 	big := filepath.Join(dir, "big.txt")
 	os.WriteFile(big, []byte(strings.Repeat("0123456789abcde\n", 20000)), 0o644)
-	_, err := ExecuteReadFile(map[string]any{"path": big})
-	if err == nil || !strings.Contains(err.Error(), "312.5 KB") || !strings.Contains(err.Error(), "20000 lines") || !strings.Contains(err.Error(), "256.0 KB") || !strings.Contains(err.Error(), "offset") {
-		t.Errorf("big: %v", err)
+	// 16-byte lines: 1920 fit in 30 KB, so the 2000-line cap never bites before the byte bound.
+	got, err := ExecuteReadFile(map[string]any{"path": big})
+	if err != nil || !strings.Contains(got, "lines 1-1920 of 20000 shown, 30.0 KB of 312.5 KB") || !strings.Contains(got, "offset=1921") {
+		t.Errorf("big: %v %q", err, got[max(len(got)-200, 0):])
 	}
-	if got, _ := ExecuteReadFile(map[string]any{"path": big, "limit": float64(3000)}); strings.Count(got, "\n") != 1999 {
+	if got, _ := ExecuteReadFile(map[string]any{"path": big, "offset": float64(1921), "limit": float64(3000)}); !strings.HasPrefix(got, "0123456789abcde\n") || !strings.Contains(got, "lines 1921-3840 of 20000") {
+		t.Errorf("range past the bound: %q", got[max(len(got)-200, 0):])
+	}
+	short := filepath.Join(dir, "short.txt")
+	os.WriteFile(short, []byte(strings.Repeat("0123456\n", 3000)), 0o644)
+	if got, _ := ExecuteReadFile(map[string]any{"path": short, "limit": float64(3000)}); strings.Count(got, "\n") != 1999 || strings.Contains(got, "[read_file") {
 		t.Errorf("2000-line cap: %d", strings.Count(got, "\n"))
 	}
-	if formatBytes(1023) != "1023 B" || formatBytes(1536) != "1.5 KB" || formatBytes(3<<20) != "3.0 MB" || maxDirectReadBytes != 256*1024 || maxReadLines != 2000 {
+	if formatBytes(1023) != "1023 B" || formatBytes(1536) != "1.5 KB" || formatBytes(3<<20) != "3.0 MB" || maxReadBytes != 30*1024 || maxReadLines != 2000 {
 		t.Error("formatBytes / constants")
 	}
 	if n, ok := intInput(map[string]any{"a": 2.0, "b": 3, "c": "4"}, "a"); n != 2 || !ok {
@@ -57,7 +63,7 @@ func TestReadFile(t *testing.T) {
 	if _, ok := intInput(map[string]any{"c": "4"}, "c"); ok {
 		t.Error("intInput string")
 	}
-	if !strings.Contains(ReadFileTool().Description, "256.0 KB") || ReadFileTool().Name != "read_file" || len(ReadFileTool().InputSchema.Properties) != 3 {
+	if !strings.Contains(ReadFileTool().Description, "30.0 KB") || ReadFileTool().Name != "read_file" || len(ReadFileTool().InputSchema.Properties) != 3 {
 		t.Error("read_file tool")
 	}
 }

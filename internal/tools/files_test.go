@@ -1,43 +1,60 @@
 package tools
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
-// TestExecuteReadFileRefusesLargeFileWithoutRange guards against a large file
-// silently blowing out the model's context window: without offset/limit,
-// read_file must refuse anything over maxDirectReadBytes rather than return
-// the whole thing.
-func TestExecuteReadFileRefusesLargeFileWithoutRange(t *testing.T) {
+// TestExecuteReadFileLargeFileComesBackAsItsStart: without offset/limit, a file over
+// maxReadBytes comes back as its first whole lines within the bound, with where to read on,
+// rather than whole (greatproject #1316) or not at all.
+func TestExecuteReadFileLargeFileComesBackAsItsStart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "big.txt")
-	line := strings.Repeat("x", 100) + "\n"
 	var sb strings.Builder
-	for sb.Len() <= maxDirectReadBytes {
-		sb.WriteString(line)
+	for i := 1; sb.Len() <= 3*maxReadBytes; i++ {
+		fmt.Fprintf(&sb, "line %05d %s\n", i, strings.Repeat("x", 90))
 	}
 	if err := os.WriteFile(path, []byte(sb.String()), 0o644); err != nil {
 		t.Fatalf("setup: %v", err)
 	}
-
-	_, err := ExecuteReadFile(map[string]any{"path": path})
-	if err == nil {
-		t.Fatalf("expected refusal for a file over the direct-read limit, got success")
+	out, err := ExecuteReadFile(map[string]any{"path": path})
+	if err != nil {
+		t.Fatalf("a large file should come back as its start, got: %v", err)
 	}
-	if !strings.Contains(err.Error(), "offset") {
-		t.Fatalf("expected the refusal to mention 'offset' as the way forward, got: %v", err)
+	body, note, ok := strings.Cut(out, "\n... [read_file: ")
+	if !ok || len(body) > maxReadBytes || !strings.HasPrefix(body, "line 00001 ") {
+		t.Fatalf("want the first lines within %d bytes and a note, got %d bytes, note %v", maxReadBytes, len(body), ok)
+	}
+	last := body[strings.LastIndex(body, "\n")+1:]
+	n := strings.Count(body, "\n") + 1
+	if last != fmt.Sprintf("line %05d %s", n, strings.Repeat("x", 90)) || !strings.Contains(note, fmt.Sprintf("offset=%d", n+1)) {
+		t.Fatalf("want whole lines and offset=%d to read on, got last %q, note %q", n+1, last, note)
 	}
 }
 
-// TestExecuteReadFileBoundedRangeBypassesSizeGate confirms the actual
-// escape hatch works: offset/limit lets the model read a large file anyway,
-// in a bounded slice.
-func TestExecuteReadFileBoundedRangeBypassesSizeGate(t *testing.T) {
+// TestExecuteReadFileLongLineIsCut: one line over the whole bound (minified code, a JSON dump)
+// comes back cut on a rune boundary, and says so, even in a one-line range.
+func TestExecuteReadFileLongLineIsCut(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "min.js")
+	if err := os.WriteFile(path, []byte(strings.Repeat("é", maxReadBytes)+"\nnext\n"), 0o644); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	out, err := ExecuteReadFile(map[string]any{"path": path, "offset": float64(1), "limit": float64(1)})
+	body, note, ok := strings.Cut(out, "\n... [read_file: ")
+	if err != nil || !ok || len(body) > maxReadBytes || !utf8.ValidString(body) || !strings.Contains(note, "line 1 alone is over that") || !strings.Contains(note, "offset=2") {
+		t.Fatalf("got %v, %d bytes, valid %v, note %q", err, len(body), utf8.ValidString(body), note)
+	}
+}
+
+// TestExecuteReadFileBoundedRangeReadsALargeFile: offset/limit reads anywhere in a large file.
+func TestExecuteReadFileBoundedRangeReadsALargeFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "big.txt")
 	var sb strings.Builder
-	for i := 1; sb.Len() <= maxDirectReadBytes; i++ {
+	for i := 1; sb.Len() <= 3*maxReadBytes; i++ {
 		sb.WriteString(strings.Repeat("x", 90))
 		sb.WriteString("\n")
 	}
