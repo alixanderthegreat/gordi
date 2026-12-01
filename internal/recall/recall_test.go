@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -244,11 +247,23 @@ func TestLibraryURL(t *testing.T) {
 	}
 }
 
+// TestRepoName makes its own repository: CI tests an archive of the commit, with no .git.
 func TestRepoName(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
 	if got := RepoName(t.TempDir()); got != "" {
 		t.Errorf("outside a repository: %q", got)
 	}
-	if got := RepoName("."); got == "" {
-		t.Error("inside this repository: empty")
+	repo := filepath.Join(t.TempDir(), "myrepo")
+	sub := filepath.Join(repo, "internal", "x")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	if got := RepoName(sub); got != "myrepo" {
+		t.Errorf("in a subdirectory of myrepo: %q", got)
 	}
 }
