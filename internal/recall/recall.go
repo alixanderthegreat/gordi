@@ -1,0 +1,258 @@
+// Package recall builds the recall part of the cue card: what the library holds that bears on the
+// message about to be sent - code from this repository and what was said in past sessions - found
+// by searching for the message itself, so the model reads it before it starts (#32).
+//
+// It is context, not instruction: hits and their sources, nothing telling the model what to do with
+// them. Off unless GORDI_RECALL=1. Every failure (no library, a timeout, nothing found) is an
+// empty card: recall never blocks or fails a turn.
+package recall
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+// Defaults: a few hits of each kind, each cut short, inside a budget of about 700 tokens.
+const (
+	DefaultTimeout      = 4 * time.Second // the library's embedder can take a few seconds to start
+	DefaultCodeHits     = 3
+	DefaultSessionHits  = 3
+	DefaultHitChars     = 320
+	DefaultBudgetChars  = 2800
+	maxQueryChars       = 600
+	clientName          = "gordi-recall"
+	errorBodyLimitBytes = 512
+)
+
+// Recaller asks the library for what bears on a message.
+type Recaller struct {
+	URL         string // the library's base, e.g. https://host/library
+	Repo        string // the repository the code search is held to; empty: no code search
+	HTTP        *http.Client
+	Timeout     time.Duration
+	CodeHits    int
+	SessionHits int
+	HitChars    int
+	BudgetChars int
+}
+
+// New is a Recaller for the library at libraryURL, holding code search to workDir's repository.
+func New(libraryURL, workDir string) *Recaller {
+	return &Recaller{
+		URL:         strings.TrimRight(libraryURL, "/"),
+		Repo:        RepoName(workDir),
+		HTTP:        &http.Client{},
+		Timeout:     DefaultTimeout,
+		CodeHits:    DefaultCodeHits,
+		SessionHits: DefaultSessionHits,
+		HitChars:    DefaultHitChars,
+		BudgetChars: DefaultBudgetChars,
+	}
+}
+
+// LibraryURL is override when it is set, else baseURL's scheme and host with /library: the rule
+// the library's own client follows, since the gateway that serves the model also serves the
+// library. Empty when neither gives a host.
+func LibraryURL(override, baseURL string) string {
+	if override != "" {
+		return strings.TrimRight(override, "/")
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Host == "" || u.Scheme == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host + "/library"
+}
+
+// RepoName is the name of the git repository workDir is in (its top level's directory name),
+// which is how the library names the repositories it indexes. Empty outside a repository.
+func RepoName(workDir string) string {
+	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
+	cmd.Dir = workDir
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	top := strings.TrimSpace(string(out))
+	if top == "" {
+		return ""
+	}
+	return filepath.Base(top)
+}
+
+// CodeHit is one code search result, as the library sends it.
+type CodeHit struct {
+	BookID string // the file: repo/path
+	Line   int
+	Name   string
+	Text   string
+	Score  float32
+}
+
+// SessionHit is one past-session search result, as the library sends it.
+type SessionHit struct {
+	Session string
+	At      string
+	Who     string
+	Text    string
+}
+
+// Result is a card and how it was made, for the cue card's accounting.
+type Result struct {
+	Text        string
+	CodeHits    int
+	SessionHits int
+	Elapsed     time.Duration
+	Err         error // the first failure, if any part failed; Text holds what did arrive
+}
+
+// Card searches the library for message and renders what it finds. A nil Recaller, an empty
+// message, or a library that can't be reached gives an empty Text.
+func (r *Recaller) Card(ctx context.Context, message string) Result {
+	start := time.Now()
+	q := strings.TrimSpace(message)
+	if r == nil || r.URL == "" || q == "" {
+		return Result{}
+	}
+	if len(q) > maxQueryChars {
+		q = q[:maxQueryChars]
+		for !utf8.ValidString(q) {
+			q = q[:len(q)-1]
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
+	defer cancel()
+
+	var (
+		wg       sync.WaitGroup
+		code     []CodeHit
+		sessions []SessionHit
+		codeErr  error
+		sessErr  error
+	)
+	if r.Repo != "" && r.CodeHits > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codeErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "code", "repo": r.Repo, "limit": r.CodeHits}, &code)
+		}()
+	}
+	if r.SessionHits > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sessErr = r.post(ctx, "/sessions/search", map[string]any{"query": q, "limit": r.SessionHits}, &sessions)
+		}()
+	}
+	wg.Wait()
+
+	res := Result{Elapsed: time.Since(start)}
+	if codeErr != nil {
+		code, res.Err = nil, codeErr
+	}
+	if sessErr != nil {
+		sessions = nil
+		if res.Err == nil {
+			res.Err = sessErr
+		}
+	}
+	res.Text, res.CodeHits, res.SessionHits = r.render(code, sessions)
+	return res
+}
+
+func (r *Recaller) post(ctx context.Context, path string, body any, into any) error {
+	raw, _ := json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.URL+path, bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Client", clientName)
+	resp, err := r.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		var b [errorBodyLimitBytes]byte
+		n, _ := resp.Body.Read(b[:])
+		return fmt.Errorf("library %s: %s: %s", path, resp.Status, strings.TrimSpace(string(b[:n])))
+	}
+	return json.NewDecoder(resp.Body).Decode(into)
+}
+
+// render lays out the hits inside the budget: code first, then what was said (each message once),
+// each hit's text cut to HitChars on one line. A hit that would overrun the budget is left out, with everything after
+// it. It returns how many of each kind made it in.
+func (r *Recaller) render(code []CodeHit, sessions []SessionHit) (string, int, int) {
+	if len(code) == 0 && len(sessions) == 0 {
+		return "", 0, 0
+	}
+	var b strings.Builder
+	b.WriteString("# Recall\n\nThe library's hits for this message.\n")
+	used := b.Len()
+	nCode, nSess := 0, 0
+	add := func(head, item string) bool {
+		if used+len(head)+len(item) > r.BudgetChars {
+			return false
+		}
+		b.WriteString(head)
+		b.WriteString(item)
+		used += len(head) + len(item)
+		return true
+	}
+	head := fmt.Sprintf("\n## Code in %s\n\n", r.Repo)
+	for _, h := range code {
+		name := ""
+		if h.Name != "" {
+			name = " " + h.Name
+		}
+		if !add(head, fmt.Sprintf("- %s:%d%s\n  %s\n", h.BookID, h.Line, name, r.clip(h.Text))) {
+			break
+		}
+		head = ""
+		nCode++
+	}
+	head = "\n## Said in past sessions\n\n"
+	seen := map[string]bool{} // a message synced twice comes back twice; show it once
+	for _, h := range sessions {
+		key := h.Who + "\x00" + h.Text
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		day := h.At
+		if len(day) >= 10 {
+			day = day[:10]
+		}
+		if !add(head, fmt.Sprintf("- %s, %s: %s\n", day, h.Who, r.clip(h.Text))) {
+			break
+		}
+		head = ""
+		nSess++
+	}
+	if nCode == 0 && nSess == 0 {
+		return "", 0, 0
+	}
+	return strings.TrimRight(b.String(), "\n"), nCode, nSess
+}
+
+// clip puts text on one line, collapsing whitespace, and cuts it to HitChars with an ellipsis.
+func (r *Recaller) clip(text string) string {
+	s := strings.Join(strings.Fields(text), " ")
+	if utf8.RuneCountInString(s) <= r.HitChars {
+		return s
+	}
+	runes := []rune(s)
+	return strings.TrimSpace(string(runes[:r.HitChars])) + "…"
+}

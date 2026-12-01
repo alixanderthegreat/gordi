@@ -11,6 +11,7 @@ import (
 	gctx "github.com/alixanderthegreat/gordi/internal/context"
 	"github.com/alixanderthegreat/gordi/internal/mcp"
 	"github.com/alixanderthegreat/gordi/internal/permissions"
+	"github.com/alixanderthegreat/gordi/internal/recall"
 	"github.com/alixanderthegreat/gordi/internal/telemetry"
 	"github.com/alixanderthegreat/gordi/internal/tools"
 	"github.com/alixanderthegreat/gordi/internal/usage"
@@ -33,6 +34,7 @@ type ConversationLoop struct {
 	Usage        *usage.Tracker
 	ReadFiles    map[string]bool   // absolute paths read with read_file this session
 	Telemetry    *telemetry.Sender // nil sends nothing
+	Recall       *recall.Recaller  // nil: no recall part on the cue card (GORDI_RECALL unset)
 
 	repeats      repeatGuard   // the same call giving the same result again (repeat.go)
 	shellNotes   []string      // ! commands since the last message (shell_notes.go)
@@ -40,6 +42,8 @@ type ConversationLoop struct {
 	interjected  interjections // what you typed while a turn ran (interject.go)
 	stats        turnStats     // the exchange under way, for its gordi_turn (telemetry.go)
 	lastCardHash string        // the card last sent, to tell a change (card.go)
+	recalled     recall.Result // this turn's recall part, taken into the user message (recall.go)
+	lastRecall   recallStats   // the last lookup's numbers, for the cue card (recall.go)
 	saveFailed   bool          // the last checkpoint failed, so the next failure stays quiet
 }
 
@@ -63,6 +67,7 @@ func NewConversationLoop(cfg *Config, client api.APIClient) *ConversationLoop {
 		},
 		Config:       cfg,
 		CtxAssembler: gctx.NewAssembler(workDir),
+		Recall:       newRecaller(cfg, workDir),
 		Usage:        usage.NewTracker(cfg.Model),
 		ReadFiles:    map[string]bool{},
 	}
