@@ -1,20 +1,22 @@
 package tools
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
 )
 
-// maxDirectReadBytes is the largest file read_file returns whole; past it the model must ask
-// for a range of lines.
-const maxDirectReadBytes = 256 * 1024
+// maxReadBytes is the most one read_file call returns, whole file or range: about 7.5k tokens,
+// so a single read can't take a quarter of the conversation, and it stays under the runtime's
+// cap on any tool result (greatproject #1316). A bigger file comes back as its first part,
+// with where to read on.
+const maxReadBytes = 30 * 1024
 
 // maxReadLines caps the lines one ranged read returns.
 const maxReadLines = 2000
@@ -24,8 +26,8 @@ func ReadFileTool() api.Tool {
 	return api.Tool{
 		Name: "read_file",
 		Description: "Read a file and return its contents. On an image (png, jpeg, gif or webp) it returns the image itself, for you to look at. " +
-			"A file over " + formatBytes(maxDirectReadBytes) + " must be read in a range with offset and limit; " +
-			"when a file may be large, check its size first.",
+			"One read returns at most " + formatBytes(maxReadBytes) + "; a bigger file comes back as its first part, " +
+			"with the line to read on from (offset and limit), so grep for what you need in a large file first.",
 		InputSchema: api.InputSchema{
 			Type: "object",
 			Properties: map[string]api.Property{
@@ -52,29 +54,20 @@ func ExecuteReadFile(input map[string]any) (string, error) {
 
 	offset, hasOffset := intInput(input, "offset")
 	limit, hasLimit := intInput(input, "limit")
-
-	if !hasOffset && !hasLimit {
-		if info.Size() > maxDirectReadBytes {
-			lines, err := countLines(path)
-			if err != nil {
-				return "", fmt.Errorf("read_file: %w", err)
-			}
-			return "", fmt.Errorf("read_file: %s is %s (%d lines), over the %s limit for reading a whole file; "+
-				"use grep to find what you need, or read_file with offset and limit (e.g. offset=1, limit=%d)",
-				path, formatBytes(info.Size()), lines, formatBytes(maxDirectReadBytes), maxReadLines)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return "", fmt.Errorf("read_file: %w", err)
-		}
-		return string(data), nil
-	}
+	ranged := hasOffset || hasLimit
 
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("read_file: %w", err)
 	}
+	if !ranged && info.Size() <= maxReadBytes {
+		return string(data), nil
+	}
 	lines := strings.Split(string(data), "\n")
+	total := len(lines)
+	if total > 1 && lines[total-1] == "" {
+		total-- // the newline that ends the last line starts no line of its own
+	}
 
 	start := 0
 	if hasOffset && offset >= 1 {
@@ -88,29 +81,36 @@ func ExecuteReadFile(input map[string]any) (string, error) {
 	if hasLimit && limit > 0 && limit < n {
 		n = limit
 	}
-	end := min(start+n, len(lines))
-	return strings.Join(lines[start:end], "\n"), nil
-}
-
-// countLines counts the newlines in a file, a buffer at a time.
-func countLines(path string) (int, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, err
-	}
-	defer f.Close()
-	buf := make([]byte, 64*1024)
-	count := 0
-	for {
-		k, err := f.Read(buf)
-		count += bytes.Count(buf[:k], []byte{'\n'})
-		if err == io.EOF {
-			return count, nil
+	asked := min(start+n, len(lines))
+	end, size, head := asked, 0, ""
+	for i := start; i < asked; i++ {
+		size += len(lines[i]) + 1
+		if size <= maxReadBytes {
+			continue
 		}
-		if err != nil {
-			return count, err
+		end = i
+		if i == start { // one line over the whole allowance: its start, cut on a rune boundary
+			cut := maxReadBytes
+			for cut > 0 && !utf8.RuneStart(lines[i][cut]) {
+				cut--
+			}
+			head, end = lines[i][:cut], i+1
 		}
+		break
 	}
+	out := strings.Join(lines[start:end], "\n")
+	if head != "" {
+		out = head
+	}
+	if head != "" || end < asked || (!ranged && end < total) {
+		more := "read on with offset=" + strconv.Itoa(end+1) + ", or grep for what you need"
+		if head != "" {
+			more = "line " + strconv.Itoa(start+1) + " alone is over that, so only its start is shown; " + more
+		}
+		out += fmt.Sprintf("\n... [read_file: lines %d-%d of %d shown, %s of %s; one read returns at most %s; %s]",
+			start+1, end, total, formatBytes(int64(len(out))), formatBytes(info.Size()), formatBytes(maxReadBytes), more)
+	}
+	return out, nil
 }
 
 // intInput reads an integer input, which arrives from JSON as a float64 (or as an int when a

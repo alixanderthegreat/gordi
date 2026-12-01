@@ -57,16 +57,21 @@ func (loop *ConversationLoop) ExecuteTool(name string, input map[string]any) api
 	return capToolResult(loop.dispatchTool(name, input), loop.maxToolResultChars())
 }
 
-// maxToolResultChars allows a tool result about a quarter of the context
-// window. Bounds used to live inside individual tools, so a tool without one
-// slipped through: a glob over a big tree returned 855 KB (~200k tokens) to a
-// 40960-token model, and every later request in that session failed.
+// maxToolResultTokens is the most any one tool result may take, whatever the window: each
+// token of it is prefilled once and then carried in every request until compaction, and on a
+// model whose cache can't be trimmed it can't be taken back out (greatproject #1317).
+const maxToolResultTokens = 8192
+
+// maxToolResultChars allows a tool result a quarter of the context window, and no more than
+// maxToolResultTokens. Bounds used to live inside individual tools, so a tool without one
+// slipped through: a glob over a big tree returned 855 KB (~200k tokens) to a 40960-token
+// model, and every later request in that session failed.
 func (loop *ConversationLoop) maxToolResultChars() int {
 	window := loop.Config.ContextWindow
 	if window <= 0 {
 		window = DefaultContextWindow
 	}
-	return window / 4 * charsPerToken
+	return min(window/4, maxToolResultTokens) * charsPerToken
 }
 
 // capToolResult truncates each text block of result to limit bytes, on a rune
