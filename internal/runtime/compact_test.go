@@ -214,3 +214,35 @@ func TestSplitSummary(t *testing.T) {
 		t.Fatalf("got %q %q", section, facts)
 	}
 }
+
+// TestRetainRecentKeepsAQuarter: what's kept after compacting is prefilled again, cold, so it is held to a
+// quarter of the threshold, with the newest call and its result kept as a pair; a result over an eighth of the
+// threshold is cut to its start (greatproject #1318).
+func TestRetainRecentKeepsAQuarter(t *testing.T) {
+	cfg := &Config{CompactionEnabled: true, CompactionThreshold: 0.75, CompactionKeepRecent: 20, MaxTokens: 16384, ContextWindow: 65536}
+	thr := compactionThreshold(cfg)
+	var msgs []api.Message
+	for i := range 12 {
+		id := fmt.Sprint("t", i)
+		msgs = append(msgs,
+			api.Message{Role: "assistant", Content: []api.ContentBlock{{Type: "tool_use", ID: id, Name: "bash", Input: map[string]any{"command": id}}}},
+			api.Message{Role: "user", Content: []api.ContentBlock{{Type: "tool_result", ToolUseID: id,
+				Content: []api.ContentBlock{{Type: "text", Text: strings.Repeat("y", 3000*charsPerToken)}}}}})
+	}
+	recent := retainRecent(msgs, cfg)
+	if got := EstimateTokens(recent); got > thr/4 || got < thr/8 {
+		t.Errorf("kept %d tokens; want at most a quarter of the %d-token threshold, and not far under it", got, thr)
+	}
+	if recent[0].Role != "assistant" || recent[len(recent)-1].Content[0].ToolUseID != "t11" {
+		t.Errorf("want the newest calls with their results, got %d messages", len(recent))
+	}
+	big := []api.Message{
+		{Role: "assistant", Content: []api.ContentBlock{{Type: "tool_use", ID: "r", Name: "read_file", Input: map[string]any{"path": "r"}}}},
+		{Role: "user", Content: []api.ContentBlock{{Type: "tool_result", ToolUseID: "r",
+			Content: []api.ContentBlock{{Type: "text", Text: strings.Repeat("z", thr/4*charsPerToken)}}}}},
+	}
+	kept := retainRecent(big, cfg)
+	if text := kept[len(kept)-1].Content[0].Content[0].Text; len(text) > thr/8*charsPerToken+200 || !strings.Contains(text, "dropped when the conversation was compacted") {
+		t.Errorf("a result over an eighth of the threshold kept %d characters", len(text))
+	}
+}
