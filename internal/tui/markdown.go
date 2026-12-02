@@ -45,17 +45,65 @@ func renderMarkdown(md string, width int) string {
 		}
 		// No wrapping in Glamour: it wraps a paragraph, pads it, then wraps it again in every
 		// block with a margin, at a width the padded line no longer fits - "or" alone on a line.
-		r, err := glamour.NewTermRenderer(glamour.WithStandardStyle(style), glamour.WithWordWrap(0))
+		// Links in a table print their URL in the cell: glamour's footnotes for them print the link text, not
+		// the destination, so the URL never reached the screen (#36).
+		r, err := glamour.NewTermRenderer(glamour.WithStandardStyle(style), glamour.WithWordWrap(0), glamour.WithInlineTableLinks(true))
 		if err != nil {
 			return md
 		}
 		mdCache.r, mdCache.light = r, light
 	}
-	out, err := mdCache.r.Render(md)
+	out, err := mdCache.r.Render(tableLinkNotes(md))
 	if err != nil {
 		return md
 	}
 	return "\n" + hangWrap(strings.Trim(out, "\n"), wrap) + "\n"
+}
+
+// mdLink is a markdown link, or an image when it starts with "!": its text and its destination.
+var mdLink = regexp.MustCompile(`(!?)\[([^\]\n]+)\]\((\S+?)(?:\s+"[^"]*")?\)`)
+
+// tableLinkNotes moves the URLs of links inside a table out from under it (#36): a link in a cell becomes its text and a
+// number, and the URLs follow the table, one a line, numbered (one wider than the screen still wraps). In a cell a long
+// URL was wrapped across lines and could not be clicked; glamour's own footnotes printed the link text, not the URL.
+// Code fences are left alone.
+func tableLinkNotes(md string) string {
+	if !strings.Contains(md, "|") || !strings.Contains(md, "](") {
+		return md
+	}
+	lines := strings.Split(md, "\n")
+	var out, notes []string
+	fence := false
+	flush := func() {
+		if len(notes) > 0 {
+			out = append(out, "")
+			out = append(out, notes...)
+			out = append(out, "")
+			notes = nil
+		}
+	}
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fence = !fence
+		}
+		if fence || !strings.HasPrefix(t, "|") {
+			flush()
+			out = append(out, l)
+			continue
+		}
+		l = mdLink.ReplaceAllStringFunc(l, func(m string) string {
+			p := mdLink.FindStringSubmatch(m)
+			if p[1] == "!" {
+				return m
+			}
+			notes = append(notes, fmt.Sprintf("- [%d] %s", len(notes)+1, p[3]))
+			return fmt.Sprintf("%s [%d]", p[2], len(notes))
+		})
+		out = append(out, l)
+	}
+	flush()
+	return strings.Join(out, "\n")
 }
 
 // mdLead is a rendered line's lead: its indent, then a bullet, a list number or a quote bar.
