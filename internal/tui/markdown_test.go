@@ -146,3 +146,29 @@ func TestMarkdownKeepsStylesAcrossWrap(t *testing.T) {
 		t.Errorf("the bold phrase's second line isn't bold:\n%q", out)
 	}
 }
+
+// A link in a table shows its URL (#36), whole, on its own line under the table: glamour's footnote for it printed the
+// link text, and a URL inside a narrow cell was wrapped across lines. A link in a code fence is left alone.
+func TestRenderMarkdown_tableLinkKeepsURL(t *testing.T) {
+	const url = "https://careers.ey.com/ey/job/Denver-AI-Systems-Engineer-DevOps-Observability-Senior/1234567/"
+	md := "| # | Role | Link |\n|---|---|---|\n| 1 | AI Systems Engineer | [careers.ey.com](" + url + ") |\n| 2 | Architect | [b](https://example.com/b) |\n\nAfter.\n\n```\n| [x](https://example.com/x) |\n```\n"
+	for _, width := range []int{160, 100} { // a URL wider than the screen is still wrapped
+		out := ansi.Strip(renderMarkdown(md, width))
+		lines := strings.Split(out, "\n")
+		whole := false
+		for _, l := range lines {
+			if strings.Contains(l, url) {
+				whole = true
+			}
+		}
+		if !whole {
+			t.Errorf("width %d: the URL is not whole on one line:\n%s", width, out)
+		}
+		if !strings.Contains(out, "careers.ey.com [1]") || !strings.Contains(out, "[2] https://example.com/b") {
+			t.Errorf("width %d: the cell or the second note is wrong:\n%s", width, out)
+		}
+		if !strings.Contains(out, "| [x](https://example.com/x) |") {
+			t.Errorf("width %d: the fenced line changed:\n%s", width, out)
+		}
+	}
+}
