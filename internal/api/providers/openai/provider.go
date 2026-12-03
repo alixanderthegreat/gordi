@@ -200,6 +200,18 @@ type oaiUsage struct {
 	} `json:"completion_tokens_details"`
 	DraftTokens         int `json:"draft_tokens"`
 	DraftAcceptedTokens int `json:"draft_accepted_tokens"`
+	// PrefillReusedTokens is goinfer serve's count of prompt tokens it didn't
+	// read again; it sends no prompt_tokens_details.
+	PrefillReusedTokens int `json:"prefill_reused_tokens"`
+}
+
+// cached is the prompt tokens the server served from its cache, under
+// whichever name it uses.
+func (u oaiUsage) cached() int {
+	if u.PromptTokensDetails.CachedTokens > 0 {
+		return u.PromptTokensDetails.CachedTokens
+	}
+	return u.PrefillReusedTokens
 }
 
 func strPtr(s string) *string { return &s }
@@ -540,7 +552,7 @@ func (s *streamState) finish() {
 	}
 	u := s.usage
 	evs = append(evs, api.StreamEvent{Type: api.EventMessageStart,
-		InputTokens: u.PromptTokens, CachedTokens: u.PromptTokensDetails.CachedTokens})
+		InputTokens: u.PromptTokens, CachedTokens: u.cached()})
 	stop := "end_turn"
 	if s.finishReason == "tool_calls" {
 		stop = "tool_use"

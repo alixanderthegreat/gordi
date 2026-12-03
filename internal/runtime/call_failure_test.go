@@ -15,22 +15,28 @@ import (
 )
 
 // cutOffClient answers with kronk's cut-off sentence `cuts` times, then "done".
+// With serve set it answers as goinfer serve does instead: the half-written
+// call as text, and finish "length".
 type cutOffClient struct {
 	cuts     int
+	serve    bool
 	requests []api.CreateMessageRequest
 }
 
 func (c *cutOffClient) StreamResponse(_ context.Context, req api.CreateMessageRequest) (<-chan api.StreamEvent, error) {
 	c.requests = append(c.requests, req)
-	text := "done"
+	text, finish := "done", "stop"
 	if len(c.requests) <= c.cuts {
 		text = kronkLengthTerminated
+		if c.serve {
+			text, finish = "I'll write the report.\n<tool_call>\n<function=write_file>\n<parameter=path>\nreport.html", "length"
+		}
 	}
 	ch := make(chan api.StreamEvent, 8)
 	ch <- api.StreamEvent{Type: api.EventContentBlockStart, ContentBlock: api.ContentBlockInfo{Type: "text"}}
 	ch <- api.StreamEvent{Type: api.EventContentBlockDelta, Delta: api.Delta{Type: "text_delta", Text: text}}
 	ch <- api.StreamEvent{Type: api.EventContentBlockStop}
-	ch <- api.StreamEvent{Type: api.EventMessageDelta, StopReason: "end_turn"}
+	ch <- api.StreamEvent{Type: api.EventMessageDelta, StopReason: "end_turn", Usage: api.UsageDelta{FinishReason: finish}}
 	ch <- api.StreamEvent{Type: api.EventMessageStop}
 	close(ch)
 	return ch, nil
@@ -38,7 +44,11 @@ func (c *cutOffClient) StreamResponse(_ context.Context, req api.CreateMessageRe
 
 func runCutOff(t *testing.T, cuts int) (*cutOffClient, []TurnEvent) {
 	t.Helper()
-	client := &cutOffClient{cuts: cuts}
+	return runCutOffFrom(t, &cutOffClient{cuts: cuts})
+}
+
+func runCutOffFrom(t *testing.T, client *cutOffClient) (*cutOffClient, []TurnEvent) {
+	t.Helper()
 	loop := NewConversationLoop(&Config{Model: "test-model", MaxTokens: 8096, ContextWindow: 40960}, client)
 	loop.CtxAssembler = nil
 	events := make(chan TurnEvent, 64)
@@ -149,6 +159,64 @@ func TestTelemetryOfARetriedTurn(t *testing.T) {
 			if s, ok := v.(string); ok && len(s) > 80 {
 				t.Errorf("%s.%s is %d chars: telemetry carries names, not content", e.Name, k, len(s))
 			}
+		}
+	}
+}
+
+// TestServeCutOffCallIsRetried: goinfer serve has no cut-off sentence. A call
+// the output limit cut off comes back as its own half-written text with finish
+// "length"; the model hears why and goes on, as it did under kronk.
+func TestServeCutOffCallIsRetried(t *testing.T) {
+	client, events := runCutOffFrom(t, &cutOffClient{cuts: 1, serve: true})
+	if len(client.requests) != 2 {
+		t.Fatalf("%d requests, want the cut-off one and a retry", len(client.requests))
+	}
+	msgs := client.requests[1].Messages
+	note := msgs[len(msgs)-1].Content[0].Text
+	if !strings.Contains(note, "8096-token output limit") {
+		t.Errorf("the retry's note was %q", note)
+	}
+	for _, ev := range events {
+		if ev.Type == TurnEventError {
+			t.Errorf("an error after one cut-off: %v", ev.Err)
+		}
+	}
+}
+
+// TestCallFailureKind: what counts as a failed call, from kronk and from serve,
+// and the answers that must not (the controls).
+func TestCallFailureKind(t *testing.T) {
+	txt := func(s ...string) []api.ContentBlock {
+		var out []api.ContentBlock
+		for _, x := range s {
+			out = append(out, api.ContentBlock{Type: "text", Text: x})
+		}
+		return out
+	}
+	call := "Writing it.\n<tool_call>\n<function=write_file>\n<parameter=path>\na.go"
+	for _, c := range []struct {
+		name   string
+		text   []api.ContentBlock
+		calls  int
+		finish string
+		want   string
+	}{
+		{"kronk cut off", txt(kronkLengthTerminated), 0, "stop", "cut_off"},
+		{"kronk invalid", txt(kronkInvalidToolCall), 0, "stop", "invalid_call"},
+		{"serve cut off mid-call", txt(call), 0, "length", "cut_off"},
+		{"anthropic-style max_tokens mid-call", txt(call), 0, "max_tokens", "cut_off"},
+		{"serve cut off while thinking", nil, 0, "length", "cut_off"},
+		{"serve call it couldn't read", txt(call + "\n</parameter>\n</function>\n</tool_call>"), 0, "stop", "invalid_call"},
+		{"bare function opener", txt("<function=bash>\n<parameter=command>ls"), 0, "stop", "invalid_call"},
+		// controls
+		{"a plain answer", txt("done"), 0, "stop", ""},
+		{"a long answer cut off", txt("The report covers three areas"), 0, "length", ""},
+		{"markup mentioned in prose", txt("serve returns `<tool_call>` as text when it can't parse it"), 0, "stop", ""},
+		{"calls that ran", txt(call), 1, "length", ""},
+		{"an empty stop", nil, 0, "stop", ""},
+	} {
+		if got := callFailureKind(c.text, c.calls, c.finish); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }
