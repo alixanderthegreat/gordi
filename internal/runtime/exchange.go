@@ -190,12 +190,12 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 		loop.Session.Messages = append(loop.Session.Messages, api.Message{Role: "assistant", Content: turn.content})
 	}
 	loop.emitRun(start, turn.firstOut, turn.usage, turn.inputTokens, turn.cachedTokens, turn.stopReason,
-		kronkFailureKind(turn.text, len(turn.calls)), len(turn.calls), countImages(req.Messages))
+		callFailureKind(turn.text, len(turn.calls), turn.finish()), len(turn.calls), countImages(req.Messages))
 
 	in, out, cached := turn.inputTokens, turn.outputTokens, turn.cachedTokens
 
-	// kronk answered with one of its failure sentences in place of the calls.
-	if hint := kronkFailureHint(turn.text, len(turn.calls), loop.Config.MaxTokens); hint != "" {
+	// The call failed: cut off by the output limit, or written so the server couldn't read it.
+	if hint := callFailureHint(turn.text, len(turn.calls), turn.finish(), loop.Config.MaxTokens); hint != "" {
 		*invalidStreak++
 		if *invalidStreak > maxKronkRetries {
 			first := ""

@@ -108,3 +108,31 @@ func TestImagesBecomeImageURLParts(t *testing.T) {
 		t.Errorf("shape: %s", raw)
 	}
 }
+
+// TestStreamReportsServeReuse: goinfer serve names its reuse prefill_reused_tokens and sends no
+// prompt_tokens_details; it reaches message_start as the cached count all the same.
+func TestStreamReportsServeReuse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\n" +
+			"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+			"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":25066,\"completion_tokens\":83,\"prefill_reused_tokens\":24523}}\n\n" +
+			"data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Model: "m", HTTPClient: srv.Client()}
+	ch, err := c.StreamResponse(context.Background(), api.CreateMessageRequest{
+		Messages: []api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: "hello"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var start *api.StreamEvent
+	for ev := range ch {
+		if ev.Type == api.EventMessageStart {
+			start = &ev
+		}
+	}
+	if start == nil || start.InputTokens != 25066 || start.CachedTokens != 24523 {
+		t.Fatalf("message_start = %+v, want 25066 input tokens with 24523 cached", start)
+	}
+}

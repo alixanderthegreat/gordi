@@ -35,6 +35,15 @@ type turnStream struct {
 	usage        api.UsageDelta // the message delta's usage, whole
 }
 
+// finish is the server's finish reason when it sent one ("length" when the
+// output limit ended the response), else the stop reason.
+func (t turnStream) finish() string {
+	if t.usage.FinishReason != "" {
+		return t.usage.FinishReason
+	}
+	return t.stopReason
+}
+
 // gateAction is what the permission gate decided for a call.
 type gateAction int
 
