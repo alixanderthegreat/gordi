@@ -31,6 +31,7 @@ type turnStats struct {
 	permMode               string // the permission mode the turn started in
 	rounds, tools, failed  int
 	retries, compactions   int
+	earlyCompactions       int // of compactions, those made early because the turn started cold
 	interjections          int // messages you sent mid-turn that reached the model in it
 	modelMs, toolMs, youMs int64
 }
@@ -137,19 +138,20 @@ func (loop *ConversationLoop) waitedOnYou(since time.Time) {
 func (loop *ConversationLoop) emitTurn(outcome string) {
 	s := loop.stats
 	loop.Telemetry.Send("gordi_turn", map[string]any{
-		"session":     loop.Session.ID,
-		"source":      s.source,
-		"perm_mode":   s.permMode,
-		"outcome":     outcome,
-		"rounds":      s.rounds,
-		"tools":       s.tools,
-		"failed":      s.failed,
-		"retries":     s.retries,
-		"compactions": s.compactions,
-		"interjected": s.interjections,
-		"ms":          time.Since(s.start).Milliseconds(),
-		"model_ms":    s.modelMs,
-		"tool_ms":     s.toolMs,
-		"you_ms":      s.youMs,
+		"session":           loop.Session.ID,
+		"source":            s.source,
+		"perm_mode":         s.permMode,
+		"outcome":           outcome,
+		"rounds":            s.rounds,
+		"tools":             s.tools,
+		"failed":            s.failed,
+		"retries":           s.retries,
+		"compactions":       s.compactions,
+		"compactions_early": s.earlyCompactions,
+		"interjected":       s.interjections,
+		"ms":                time.Since(s.start).Milliseconds(),
+		"model_ms":          s.modelMs,
+		"tool_ms":           s.toolMs,
+		"you_ms":            s.youMs,
 	})
 }

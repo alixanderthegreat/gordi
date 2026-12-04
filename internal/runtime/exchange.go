@@ -77,6 +77,8 @@ func (loop *ConversationLoop) appendUserMessage(userText string) {
 // SendMessageStreaming runs one exchange: the user's message, then model responses and tool
 // rounds until the model stops. It reports on events and never closes them.
 func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText string, events chan<- TurnEvent) error {
+	// Before the checkpoint below saves the session, which moves its UpdatedAt to now.
+	cold := startsCold(loop.lastReply, loop.Session.UpdatedAt, loop.clock())
 	loop.closeDanglingToolUses()
 	loop.startTurnStats(userText)
 	loop.prepareRecall(ctx, userText)
@@ -89,23 +91,19 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 	loop.repeats = repeatGuard{}
 	toolRounds, nudged := 0, false
 
-	for {
-		// Tool rounds grow the history, so compaction is checked before every request.
+	for first := true; ; first = false {
+		// Tool rounds grow the history, so compaction is checked before every request. The turn's
+		// first request also compacts early when it would read the history cold anyway (compactearly.go).
 		if ShouldCompact(loop.Compaction.LastInputTokens, loop.Session.Messages, loop.Config) {
-			events <- TurnEvent{Type: TurnEventCompacting}
-			summary, err := CompactSession(ctx, loop.Client, loop.Config, loop.Session, loop.systemPrompt(), loop.allTools())
-			if err != nil {
-				events <- TurnEvent{Type: TurnEventWarning, Text: fmt.Sprintf("couldn't compact the history, so it goes on in full: %v", err)}
-			} else {
-				loop.Compaction.CompactionCount++
-				loop.stats.compactions++
-				loop.Session.Messages = append([]api.Message{GetContinuationMessage(summary)}, loop.Session.Messages...)
-				loop.Compaction.LastInputTokens = 0
-				events <- TurnEvent{Type: TurnEventCompacted, Text: summary}
-			}
+			loop.compact(ctx, events, false)
+		} else if first && ShouldCompactEarly(loop.Compaction.LastInputTokens, loop.Session.Messages, loop.Config, cold) {
+			loop.compact(ctx, events, true)
 		}
 
 		stop, in, out, cached, err := loop.runOneTurnStreaming(ctx, events, &streak)
+		if err == nil {
+			loop.lastReply = loop.clock()
+		}
 		loop.checkpoint(events)
 		if err != nil {
 			// A failed request reports no usage; the old count would keep compaction from
@@ -413,4 +411,24 @@ func (loop *ConversationLoop) ClearSession() {
 	loop.Compaction = CompactionState{}
 	loop.shellNotes = nil
 	loop.shellImages = nil
+}
+
+// compact folds the older history into a summary and says so on events. early is a compaction the
+// threshold didn't call for yet, made because the turn starts cold anyway (compactearly.go). A failure
+// is a warning: the history goes on in full, and the next request checks again.
+func (loop *ConversationLoop) compact(ctx context.Context, events chan<- TurnEvent, early bool) {
+	events <- TurnEvent{Type: TurnEventCompacting}
+	summary, err := CompactSession(ctx, loop.Client, loop.Config, loop.Session, loop.systemPrompt(), loop.allTools())
+	if err != nil {
+		events <- TurnEvent{Type: TurnEventWarning, Text: fmt.Sprintf("couldn't compact the history, so it goes on in full: %v", err)}
+		return
+	}
+	loop.Compaction.CompactionCount++
+	loop.stats.compactions++
+	if early {
+		loop.stats.earlyCompactions++
+	}
+	loop.Session.Messages = append([]api.Message{GetContinuationMessage(summary)}, loop.Session.Messages...)
+	loop.Compaction.LastInputTokens = 0
+	events <- TurnEvent{Type: TurnEventCompacted, Text: summary}
 }
