@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
 	gctx "github.com/alixanderthegreat/gordi/internal/context"
@@ -36,15 +37,17 @@ type ConversationLoop struct {
 	Telemetry    *telemetry.Sender // nil sends nothing
 	Recall       *recall.Recaller  // nil: no recall part on the cue card (GORDI_RECALL unset)
 
-	repeats      repeatGuard   // the same call giving the same result again (repeat.go)
-	shellNotes   []string      // ! commands since the last message (shell_notes.go)
-	shellImages  []string      // images those commands printed (images.go)
-	interjected  interjections // what you typed while a turn ran (interject.go)
-	stats        turnStats     // the exchange under way, for its gordi_turn (telemetry.go)
-	lastCardHash string        // the card last sent, to tell a change (card.go)
-	recalled     recall.Result // this turn's recall part, taken into the user message (recall.go)
-	lastRecall   recallStats   // the last lookup's numbers, for the cue card (recall.go)
-	saveFailed   bool          // the last checkpoint failed, so the next failure stays quiet
+	repeats      repeatGuard      // the same call giving the same result again (repeat.go)
+	shellNotes   []string         // ! commands since the last message (shell_notes.go)
+	shellImages  []string         // images those commands printed (images.go)
+	interjected  interjections    // what you typed while a turn ran (interject.go)
+	stats        turnStats        // the exchange under way, for its gordi_turn (telemetry.go)
+	lastCardHash string           // the card last sent, to tell a change (card.go)
+	recalled     recall.Result    // this turn's recall part, taken into the user message (recall.go)
+	lastRecall   recallStats      // the last lookup's numbers, for the cue card (recall.go)
+	saveFailed   bool             // the last checkpoint failed, so the next failure stays quiet
+	lastReply    time.Time        // when this process last had a reply from the model (compactearly.go)
+	now          func() time.Time // nil: time.Now; tests set it
 }
 
 // NewConversationLoop builds a loop for cfg with the built-in tools and a fresh session.
@@ -216,6 +219,7 @@ func (loop *ConversationLoop) LoadNamedSession(id string) error {
 		return err
 	}
 	loop.Session = s
+	loop.lastReply = time.Time{} // the loaded session's own UpdatedAt says when it last had a reply
 	if u := loop.Usage; u != nil && s.TotalTurns > 0 {
 		u.TotalInput = s.TotalInputTokens
 		u.TotalOutput = s.TotalOutputTokens
@@ -334,4 +338,12 @@ func (loop *ConversationLoop) MCPList() string {
 		}
 	}
 	return b.String()
+}
+
+// clock is the time now: loop.now when a test set it.
+func (loop *ConversationLoop) clock() time.Time {
+	if loop.now != nil {
+		return loop.now()
+	}
+	return time.Now()
 }
