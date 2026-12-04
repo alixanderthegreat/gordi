@@ -71,7 +71,12 @@ func SaveSession(dir string, s *Session) error {
 	saveMu.Lock()
 	defer saveMu.Unlock()
 
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	// Sessions are whole conversations: only the operator's account reads them. MkdirAll leaves
+	// an existing folder's mode alone, so an older 0755 folder is tightened here.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create session dir: %w", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
 		return fmt.Errorf("create session dir: %w", err)
 	}
 	s.UpdatedAt = time.Now()
@@ -115,7 +120,7 @@ func replaceFile(dir, name string, data []byte) (err error) {
 	if err = tmp.Close(); err != nil {
 		return err
 	}
-	if err = os.Chmod(tmpPath, 0o644); err != nil {
+	if err = os.Chmod(tmpPath, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmpPath, filepath.Join(dir, name))
