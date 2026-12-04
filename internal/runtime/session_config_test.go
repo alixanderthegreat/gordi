@@ -47,7 +47,7 @@ func TestSessionRoundTrip(t *testing.T) {
 			t.Errorf("key %s missing", k)
 		}
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o644 {
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", fi.Mode().Perm())
 	}
 	back, err := LoadSession(dir, s.ID)
@@ -200,5 +200,32 @@ func TestLoadConfig(t *testing.T) {
 	b, _ := json.Marshal(MCPServerConfig{Name: "n", Transport: "stdio"})
 	if conv.Env["K"] != "V" || string(b) != `{"name":"n","transport":"stdio"}` {
 		t.Errorf("MCPServerConfig %s", b)
+	}
+}
+
+// TestSessionsArePrivate: a session is a whole conversation, so its file is 0600 in a 0700 folder,
+// and an older 0755 folder with a 0644 file is tightened by the next save (greatproject #1525).
+func TestSessionsArePrivate(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sessions")
+	s := NewSession()
+	if err := SaveSession(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, s.ID+".json")
+	for p, want := range map[string]os.FileMode{dir: 0o700, path: 0o600} {
+		if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != want {
+			t.Errorf("%s: %v, %v; want %v", p, fi.Mode().Perm(), err, want)
+		}
+	}
+
+	os.Chmod(dir, 0o755)  //nolint:errcheck
+	os.Chmod(path, 0o644) //nolint:errcheck
+	if err := SaveSession(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]os.FileMode{dir: 0o700, path: 0o600} {
+		if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != want {
+			t.Errorf("after an older save, %s: %v, %v; want %v", p, fi.Mode().Perm(), err, want)
+		}
 	}
 }
