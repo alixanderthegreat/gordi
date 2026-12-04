@@ -13,8 +13,13 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/permissions"
 )
 
-// echoParagraph is long enough to count: a model copying a whole paragraph of its own.
-var echoParagraph = strings.Repeat("The Riemann Hypothesis is about the distribution of primes. ", 5)
+// echoParagraph is long enough to count: a model copying a whole paragraph of its own. Its
+// sentences differ, so within one reply it is a paragraph, not a loop the stream's catcher stops.
+var echoParagraph = "The Riemann Hypothesis is about the distribution of primes. " +
+	"It says the nontrivial zeros of the zeta function all lie on the critical line. " +
+	"Riemann stated it in 1859, in his only paper on number theory. " +
+	"A proof would sharpen the error term in the prime number theorem. " +
+	"It is one of the Millennium Prize Problems."
 
 // echoClient answers every request with the same paragraph and a call that differs each time,
 // so the call-repeat guard never sees a repeat: only the text gives the copy away.

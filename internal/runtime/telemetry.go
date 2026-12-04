@@ -32,6 +32,7 @@ type turnStats struct {
 	rounds, tools, failed  int
 	retries, compactions   int
 	earlyCompactions       int // of compactions, those made early because the turn started cold
+	loopsCaught            int // replies stopped because they went round in a loop
 	interjections          int // messages you sent mid-turn that reached the model in it
 	modelMs, toolMs, youMs int64
 }
@@ -148,6 +149,7 @@ func (loop *ConversationLoop) emitTurn(outcome string) {
 		"retries":           s.retries,
 		"compactions":       s.compactions,
 		"compactions_early": s.earlyCompactions,
+		"loops_caught":      s.loopsCaught,
 		"interjected":       s.interjections,
 		"ms":                time.Since(s.start).Milliseconds(),
 		"model_ms":          s.modelMs,

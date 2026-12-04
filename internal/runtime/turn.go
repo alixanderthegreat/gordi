@@ -33,6 +33,8 @@ type turnStream struct {
 	cachedTokens int
 	firstOut     time.Time      // when the first content-block start or delta arrived
 	usage        api.UsageDelta // the message delta's usage, whole
+	looped       bool           // the reply went round in a loop and was stopped: nothing of it is kept
+	reply        string         // when looped, the reply as streamed, reasoning included, up to the stop
 }
 
 // finish is the server's finish reason when it sent one ("length" when the
@@ -94,7 +96,10 @@ func decodeArgs(text string) map[string]any {
 // on to events as they arrive. It leaves the loop as it was.
 func (loop *ConversationLoop) streamTurn(ctx context.Context, events chan<- TurnEvent, req api.CreateMessageRequest) (turnStream, error) {
 	var out turnStream
-	stream, err := loop.Client.StreamResponse(ctx, req)
+	// A reply caught looping is stopped by cancelling its own request.
+	streamCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	stream, err := loop.Client.StreamResponse(streamCtx, req)
 	if err != nil {
 		return out, fmt.Errorf("stream response: %w", err)
 	}
@@ -105,7 +110,12 @@ func (loop *ConversationLoop) streamTurn(ctx context.Context, events chan<- Turn
 		byIndex   = map[int]*pendingCall{}
 		order     []*pendingCall
 		textBuf   strings.Builder
+		catcher   loopCatcher
 	)
+	looped := func() (turnStream, error) {
+		return turnStream{inputTokens: out.inputTokens, cachedTokens: out.cachedTokens, firstOut: out.firstOut,
+			looped: true, reply: catcher.reply.String()}, nil
+	}
 
 	for ev := range stream {
 		if (ev.Type == api.EventContentBlockStart || ev.Type == api.EventContentBlockDelta) && out.firstOut.IsZero() {
@@ -137,10 +147,16 @@ func (loop *ConversationLoop) streamTurn(ctx context.Context, events chan<- Turn
 				if err := sendEvent(ctx, events, TurnEvent{Type: TurnEventTextDelta, Text: ev.Delta.Text}); err != nil {
 					return out, err
 				}
+				if catcher.say(ev.Delta.Text) {
+					return looped()
+				}
 			case "thinking_delta":
 				// Shown live, never kept: the servers don't expect thinking back.
 				if err := sendEvent(ctx, events, TurnEvent{Type: TurnEventThinkingDelta, Text: ev.Delta.Text}); err != nil {
 					return out, err
+				}
+				if catcher.think(ev.Delta.Text) {
+					return looped()
 				}
 			case "input_json_delta":
 				c := byIndex[ev.Index]
@@ -161,6 +177,7 @@ func (loop *ConversationLoop) streamTurn(ctx context.Context, events chan<- Turn
 					textBuf.Reset()
 				}
 			case "thinking":
+				catcher.endThinking()
 				// A blank line between the thinking and the answer.
 				if err := sendEvent(ctx, events, TurnEvent{Type: TurnEventThinkingDelta, Text: "\n\n"}); err != nil {
 					return out, err

@@ -34,6 +34,7 @@ type Config struct {
 	Model      string
 	MaxTokens  int
 	SessionDir string
+	LoopDir    string // where a caught loop is written down for the loop-miner; "" writes none
 	APIKey     string
 	BaseURL    string
 
@@ -113,6 +114,7 @@ func LoadConfig() *Config {
 
 	if dir := paths.StateDir(); dir != "" {
 		cfg.SessionDir = filepath.Join(dir, "sessions")
+		cfg.LoopDir = filepath.Join(dir, "loops")
 	} else {
 		cfg.SessionDir = ".gordi-sessions"
 	}
