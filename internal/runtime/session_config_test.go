@@ -47,7 +47,7 @@ func TestSessionRoundTrip(t *testing.T) {
 			t.Errorf("key %s missing", k)
 		}
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o644 {
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", fi.Mode().Perm())
 	}
 	back, err := LoadSession(dir, s.ID)
