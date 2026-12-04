@@ -184,6 +184,9 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 	if err != nil {
 		return "", 0, 0, 0, err
 	}
+	if turn.looped {
+		return loop.stoppedLoop(events, req, turn, start, invalidStreak)
+	}
 	if len(turn.content) > 0 {
 		loop.Session.Messages = append(loop.Session.Messages, api.Message{Role: "assistant", Content: turn.content})
 	}
