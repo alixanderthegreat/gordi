@@ -55,7 +55,7 @@ func (loop *ConversationLoop) prepareRecall(ctx context.Context, userText string
 	}
 	loop.recalled = loop.Recall.Card(ctx, userText, loop.lastReplyText())
 	_ = recall.Append(loop.RecallLedger, recall.EntryOf(time.Now(), session, loop.Recall.Repo, userText, loop.recalled)) // a ledger that can't be written never holds a turn up
-	loop.lastRecall = recallStats{loop.recalled.CodeHits, loop.recalled.SessionHits, len(loop.recalled.Text) / charsPerToken, loop.recalled.Elapsed, loop.recalled.Err}
+	loop.lastRecall = recallStats{loop.recalled.CodeHits, loop.recalled.SessionHits, len(loop.recalled.Text) / charsPerToken, loop.recalled.Elapsed, loop.recalled.Err, loop.recalled.Query == ""}
 }
 
 // LibrarySessionID is how the library names a Gordi session once it's synced: "claw-code-go:" and
@@ -96,6 +96,7 @@ type recallStats struct {
 	CodeHits, SessionHits, Tokens int
 	Elapsed                       time.Duration
 	Err                           error
+	Nothing                       bool // the message had nothing to look up, so nothing was asked
 }
 
 // takeRecall is the prepared card's text, once: a later message without a fresh lookup gets none.
@@ -111,6 +112,9 @@ func (loop *ConversationLoop) recallPart() CardPart {
 		return CardPart{"recall", 0, "off (GORDI_RECALL=1 turns it on)"}
 	}
 	r := loop.lastRecall
+	if r.Nothing && r.Err == nil {
+		return CardPart{"recall", 0, "nothing to look up in the last message"}
+	}
 	detail := fmt.Sprintf("%s and %s for the last message, in %d ms", plural(r.CodeHits, "code hit"), plural(r.SessionHits, "session hit"), r.Elapsed.Milliseconds())
 	if r.Err != nil {
 		detail += "; the library answered in part or not at all"

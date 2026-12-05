@@ -109,8 +109,8 @@ func TestRecall_offAddsNothing(t *testing.T) {
 
 func TestRecall_aDownLibraryLeavesTheTurnAsItWas(t *testing.T) {
 	loop, _ := recallingLoop(t, http.StatusBadGateway)
-	send(t, loop, "hello")
-	if text := loop.Session.Messages[0].Content[0].Text; strings.Contains(text, "# Recall") || !strings.HasSuffix(text, "hello") {
+	send(t, loop, "why does compaction keep a quarter?")
+	if text := loop.Session.Messages[0].Content[0].Text; strings.Contains(text, "# Recall") || !strings.HasSuffix(text, "why does compaction keep a quarter?") {
 		t.Errorf("library down: %q", text)
 	}
 	if p := loop.recallPart(); !strings.Contains(p.Detail, "not at all") {
@@ -257,5 +257,15 @@ func TestRecall_shortMessageCarriesTheReplyAndLeavesThisSessionOut(t *testing.T)
 func TestLibrarySessionID(t *testing.T) {
 	if LibrarySessionID("session-1") != "claw-code-go:session-1" || LibrarySessionID("") != "" {
 		t.Error("library session IDs")
+	}
+}
+
+// TestRecall_cueCardSaysNothingToLookUp: an acknowledgement's line on the cue card says why it
+// has no card.
+func TestRecall_cueCardSaysNothingToLookUp(t *testing.T) {
+	loop, calls := recallingLoop(t, 0)
+	send(t, loop, "merged")
+	if p := loop.recallPart(); calls.Load() != 0 || !strings.Contains(p.Detail, "nothing to look up") {
+		t.Errorf("%d calls; card line %+v", calls.Load(), p)
 	}
 }
