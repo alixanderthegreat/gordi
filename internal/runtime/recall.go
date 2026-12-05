@@ -3,8 +3,10 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"time"
 
+	"github.com/alixanderthegreat/gordi/internal/paths"
 	"github.com/alixanderthegreat/gordi/internal/recall"
 )
 
@@ -28,6 +30,16 @@ func newRecaller(cfg *Config, workDir string) *recall.Recaller {
 	return recall.New(url, workDir)
 }
 
+// recallLedger is where each lookup is written down (recall.LedgerName in the state directory), or
+// "" when there's no home to put it in.
+func recallLedger() string {
+	dir := paths.StateDir()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, recall.LedgerName)
+}
+
 // prepareRecall looks userText up, keeping the result for appendUserMessage and the cue card.
 func (loop *ConversationLoop) prepareRecall(ctx context.Context, userText string) {
 	loop.recalled = recall.Result{}
@@ -35,6 +47,11 @@ func (loop *ConversationLoop) prepareRecall(ctx context.Context, userText string
 		return
 	}
 	loop.recalled = loop.Recall.Card(ctx, userText)
+	session := ""
+	if loop.Session != nil {
+		session = loop.Session.ID
+	}
+	_ = recall.Append(loop.RecallLedger, recall.EntryOf(time.Now(), session, loop.Recall.Repo, userText, loop.recalled)) // a ledger that can't be written never holds a turn up
 	loop.lastRecall = recallStats{loop.recalled.CodeHits, loop.recalled.SessionHits, len(loop.recalled.Text) / charsPerToken, loop.recalled.Elapsed, loop.recalled.Err}
 }
 

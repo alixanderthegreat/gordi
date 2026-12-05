@@ -99,19 +99,36 @@ type CodeHit struct {
 	Score  float32
 }
 
-// SessionHit is one past-session search result, as the library sends it.
+// SessionHit is one past-session search result, as the library sends it: the Index'th message of
+// Session.
 type SessionHit struct {
 	Session string
+	Index   int
 	At      string
 	Who     string
 	Text    string
 }
+
+// Hit is one thing that made it onto a card, by an ID that names it without its text: code as
+// "code:<repo/path>:<line>", a message as "session:<session>#<index>". Score is the library's, 0
+// when it sends none (session search ranks by words and sends no score).
+type Hit struct {
+	ID    string  `json:"id"`
+	Score float32 `json:"score,omitempty"`
+}
+
+// ID is the hit's ID on a card.
+func (h CodeHit) ID() string { return fmt.Sprintf("code:%s:%d", h.BookID, h.Line) }
+
+// ID is the hit's ID on a card.
+func (h SessionHit) ID() string { return fmt.Sprintf("session:%s#%d", h.Session, h.Index) }
 
 // Result is a card and how it was made, for the cue card's accounting.
 type Result struct {
 	Text        string
 	CodeHits    int
 	SessionHits int
+	Hits        []Hit // what's on the card, in order, for the ledger
 	Elapsed     time.Duration
 	Err         error // the first failure, if any part failed; Text holds what did arrive
 }
@@ -166,7 +183,7 @@ func (r *Recaller) Card(ctx context.Context, message string) Result {
 			res.Err = sessErr
 		}
 	}
-	res.Text, res.CodeHits, res.SessionHits = r.render(code, sessions)
+	res.Text, res.Hits, res.CodeHits, res.SessionHits = r.render(code, sessions)
 	return res
 }
 
@@ -193,11 +210,12 @@ func (r *Recaller) post(ctx context.Context, path string, body any, into any) er
 
 // render lays out the hits inside the budget: code first, then what was said (each message once),
 // each hit's text cut to HitChars on one line. A hit that would overrun the budget is left out, with everything after
-// it. It returns how many of each kind made it in.
-func (r *Recaller) render(code []CodeHit, sessions []SessionHit) (string, int, int) {
+// it. It returns the hits that made it in, and how many of each kind.
+func (r *Recaller) render(code []CodeHit, sessions []SessionHit) (string, []Hit, int, int) {
 	if len(code) == 0 && len(sessions) == 0 {
-		return "", 0, 0
+		return "", nil, 0, 0
 	}
+	var hits []Hit
 	var b strings.Builder
 	b.WriteString("# Recall\n\nThe library's hits for this message.\n")
 	used := b.Len()
@@ -222,6 +240,7 @@ func (r *Recaller) render(code []CodeHit, sessions []SessionHit) (string, int, i
 		}
 		head = ""
 		nCode++
+		hits = append(hits, Hit{ID: h.ID(), Score: h.Score})
 	}
 	head = "\n## Said in past sessions\n\n"
 	seen := map[string]bool{} // a message synced twice comes back twice; show it once
@@ -240,11 +259,12 @@ func (r *Recaller) render(code []CodeHit, sessions []SessionHit) (string, int, i
 		}
 		head = ""
 		nSess++
+		hits = append(hits, Hit{ID: h.ID()})
 	}
 	if nCode == 0 && nSess == 0 {
-		return "", 0, 0
+		return "", nil, 0, 0
 	}
-	return strings.TrimRight(b.String(), "\n"), nCode, nSess
+	return strings.TrimRight(b.String(), "\n"), hits, nCode, nSess
 }
 
 // clip puts text on one line, collapsing whitespace, and cuts it to HitChars with an ellipsis.

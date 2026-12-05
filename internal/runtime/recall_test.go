@@ -180,3 +180,42 @@ func TestRecallConfig(t *testing.T) {
 		t.Errorf("env over an unset file: recall %v, library_url %q", c.Recall, c.LibraryURL)
 	}
 }
+
+// TestRecall_writesTheLedger: each lookup goes down in the ledger with the session it was made
+// in and the hits on its card (#1623), and recall off writes nothing.
+func TestRecall_writesTheLedger(t *testing.T) {
+	loop, _ := recallingLoop(t, 0)
+	loop.RecallLedger = filepath.Join(t.TempDir(), recall.LedgerName)
+	send(t, loop, "why does compaction keep a quarter?")
+	raw, err := os.ReadFile(loop.RecallLedger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e recall.Entry
+	if err := json.Unmarshal(raw, &e); err != nil {
+		t.Fatalf("%v: %s", err, raw)
+	}
+	if e.Session != loop.Session.ID || e.Repo != "gordi" || e.Query != "why does compaction keep a quarter?" ||
+		len(e.Hits) != 2 || e.Hits[0].ID != "code:gordi/internal/runtime/compactbase.go:60" || e.Chars == 0 {
+		t.Errorf("ledger entry %+v", e)
+	}
+
+	off := newScriptedLoop(&scriptedClient{}, nil)
+	off.RecallLedger = filepath.Join(t.TempDir(), recall.LedgerName)
+	send(t, off, "hello")
+	if _, err := os.Stat(off.RecallLedger); !os.IsNotExist(err) {
+		t.Errorf("recall off wrote the ledger: %v", err)
+	}
+}
+
+// TestNewConversationLoop_ledgerOnlyWithRecall: a loop without recall has no ledger to write.
+func TestNewConversationLoop_ledgerOnlyWithRecall(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if l := NewConversationLoop(&Config{Model: "m"}, &scriptedClient{}); l.RecallLedger != "" {
+		t.Errorf("recall off, ledger %q", l.RecallLedger)
+	}
+	l := NewConversationLoop(&Config{Model: "m", Recall: true, LibraryURL: "http://lib.example/library"}, &scriptedClient{})
+	if want := filepath.Join(os.Getenv("HOME"), ".local", "share"); !strings.HasPrefix(l.RecallLedger, want) || filepath.Base(l.RecallLedger) != recall.LedgerName {
+		t.Errorf("recall on, ledger %q; want %s/.../%s", l.RecallLedger, want, recall.LedgerName)
+	}
+}
