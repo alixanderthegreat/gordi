@@ -50,7 +50,7 @@ func TestStyles(t *testing.T) {
 		"assistantLabel": {assistantLabelStyle, "82", true, false}, "toolRunning": {toolRunningStyle, "214", false, true}, "toolDone": {toolDoneStyle, "240", false, false},
 		"toolFailed": {toolFailedStyle, "196", true, false}, "thinkingHeader": {thinkingHeaderStyle, "240", true, false}, "thinking": {thinkingStyle, "240", false, true},
 		"status": {statusStyle, "240", false, false}, "warn": {warnStyle, "214", false, false}, "error": {errorStyle, "196", false, false},
-		"divider": {dividerStyle, "238", false, false}, "inputPrompt": {inputPromptStyle, "33", true, false}, "pickerHeader": {pickerHeaderStyle, "205", true, false},
+		"divider": {dividerStyle, "238", false, false}, "inputPrompt": {inputPromptStyle, "33", true, false}, "shellPrompt": {shellPromptStyle, "196", true, false}, "pickerHeader": {pickerHeaderStyle, "205", true, false},
 		"selected": {selectedModelStyle, "170", true, false}, "unselected": {unselectedModelStyle, "252", false, false},
 	} {
 		if fmt.Sprint(c.s.GetForeground()) != fmt.Sprint(lipgloss.Color(c.fg)) || c.s.GetBold() != c.bold || c.s.GetItalic() != c.italic {
