@@ -55,8 +55,7 @@ func (m Model) handleSlashCommand(cmd string) (tea.Model, tea.Cmd) {
 		m.loop.ClearSession()
 		m.viewBuf = renderBlock(statusStyle, "Session cleared.")
 		m.streamBuf = ""
-		m.inputTokens, m.outputTokens, m.cachedTokens = 0, 0, 0
-		m.calls, m.lastIn, m.lastCached = 0, 0, 0
+		m = m.clearTurnCounts()
 		return m.refreshViewport(), nil
 
 	case "/session-list":

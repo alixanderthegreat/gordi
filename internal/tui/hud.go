@@ -81,6 +81,13 @@ func plural(n int, word string) string {
 	return fmt.Sprintf("%d %ss", n, word)
 }
 
+// clearTurnCounts drops the turn's counts: a new turn starts at zero, and so does a cleared session.
+func (m Model) clearTurnCounts() Model {
+	m.inputTokens, m.outputTokens, m.cachedTokens = 0, 0, 0
+	m.calls, m.lastIn, m.lastCached = 0, 0, 0
+	return m
+}
+
 // gauge is the loop's context gauge; empty before there is a loop.
 func (m Model) gauge() runtime.ContextGauge {
 	if m.loop == nil {

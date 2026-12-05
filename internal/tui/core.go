@@ -369,8 +369,7 @@ func (m Model) startTurn(text string) (tea.Model, tea.Cmd) {
 	m.hasStreamContent = false
 	// The counts are the turn's own from its first request: until then the bar shows none,
 	// not the last turn's under "this turn".
-	m.inputTokens, m.outputTokens, m.cachedTokens = 0, 0, 0
-	m.calls, m.lastIn, m.lastCached = 0, 0, 0
+	m = m.clearTurnCounts()
 
 	ch := make(chan runtime.TurnEvent, 64)
 	ctx, cancel := context.WithCancel(context.Background())

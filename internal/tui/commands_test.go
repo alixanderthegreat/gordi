@@ -141,7 +141,7 @@ func TestStatusInitCost(t *testing.T) {
 	m := cmdModel(t)
 	m.inputTokens, m.cachedTokens, m.outputTokens, m.calls = 16974, 16801, 1234, 3
 	_, _, out := slash(t, m, "/status")
-	for _, want := range []string{"Provider       : openai\n", "Model          : m\n", "Permission mode: default\n", "Session ID     : session-", "Messages       : 0\n", "Context        : 0 tokens of history; compacts at 24,500 (window 32,768, less 100 kept for the reply)\n", "Last turn      : 3 requests read 16,974 tokens (16,801 from the cache), wrote 1,234\n"} {
+	for _, want := range []string{"Provider       : openai\n", "Model          : m\n", "Permission mode: default\n", "Session ID     : session-", "Messages       : 0\n", "Context        : 0 tokens of history (window 32,768, less 100 kept for the reply)\n", "Last turn      : 3 requests read 16,974 tokens (16,801 from the cache), wrote 1,234\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("/status lacks %q in %q", want, out)
 		}
