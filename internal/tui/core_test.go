@@ -167,6 +167,12 @@ func TestViews(t *testing.T) {
 	if !strings.HasPrefix(area, "> ") || !strings.Contains(area, "line one") || !strings.Contains(area, "line two") || strings.Count(area, "\n") != 1 {
 		t.Errorf("input area %q", area)
 	}
+	for value, want := range map[string]string{"!ls -la": "❗", "  !git status": "❗", "say !hi": "> ", "/help": "> "} {
+		m.textarea.SetValue(value)
+		if area := plain(m.renderInputArea()); !strings.HasPrefix(area, want) {
+			t.Errorf("input %q: prompt %q, want it to start %q", value, area, want)
+		}
+	}
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	if mm.(Model).viewport.Height != mm.(Model).viewportHeight() {
 		t.Error("resize")

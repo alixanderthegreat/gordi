@@ -496,9 +496,14 @@ func (m Model) renderStatusBar() string {
 func (m Model) renderInputArea() string {
 	lines := strings.Split(m.textarea.View(), "\n")
 	completing := m.completing()
+	prompt := inputPromptStyle.Render("> ")
+	if strings.HasPrefix(strings.TrimSpace(m.textarea.Value()), "!") {
+		// A shell command: a red exclamation in the prompt's two columns, so it can't pass for a message.
+		prompt = shellPromptStyle.Render("❗")
+	}
 	for i := range lines {
 		if i == 0 {
-			lines[i] = inputPromptStyle.Render("> ") + lines[i]
+			lines[i] = prompt + lines[i]
 		} else {
 			lines[i] = "  " + lines[i]
 		}

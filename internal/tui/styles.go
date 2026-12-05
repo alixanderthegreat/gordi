@@ -20,6 +20,7 @@ var (
 	permBoxStyle         lipgloss.Style
 	dividerStyle         lipgloss.Style
 	inputPromptStyle     lipgloss.Style
+	shellPromptStyle     lipgloss.Style
 	pickerHeaderStyle    lipgloss.Style
 	selectedModelStyle   lipgloss.Style
 	unselectedModelStyle lipgloss.Style
@@ -54,6 +55,7 @@ func rebuildStyles(t Theme) {
 	permBoxStyle = box(0, 1)
 	dividerStyle = fg(t.Subtle)
 	inputPromptStyle = fg(t.InputPrompt).Bold(true)
+	shellPromptStyle = fg(t.Error).Bold(true)
 	pickerHeaderStyle = fg(t.Primary).Bold(true).Padding(0, 1)
 	selectedModelStyle = fg(t.SelectedItem).Bold(true)
 	unselectedModelStyle = fg(t.UnselectedItem)
