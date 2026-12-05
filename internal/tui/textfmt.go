@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -19,13 +18,4 @@ func wrapAtSpaces(s string, width int) string {
 	s = strings.ReplaceAll(steadyText(s), "-", nbHyphen)
 	s = lipgloss.NewStyle().Width(width).Render(s)
 	return strings.ReplaceAll(s, nbHyphen, "-")
-}
-
-// formatTokensIn renders an input token count, with how much of it the
-// server's prompt cache served when it reported any: "16,974 in (16,801 cached)".
-func formatTokensIn(in, cached int) string {
-	if cached <= 0 {
-		return formatNum(in) + " in"
-	}
-	return fmt.Sprintf("%s in (%s cached)", formatNum(in), formatNum(cached))
 }

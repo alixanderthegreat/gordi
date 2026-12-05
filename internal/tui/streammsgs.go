@@ -143,9 +143,11 @@ func (m Model) onStreamToolDone(msg streamToolDoneMsg) (tea.Model, tea.Cmd) {
 	return m, waitForStream(m.streamChan)
 }
 
-// onStreamUsage keeps the turn's token counts for the status bar.
+// onStreamUsage keeps the turn's token counts so far for the status bar: it comes after every request.
 func (m Model) onStreamUsage(msg streamUsageMsg) (tea.Model, tea.Cmd) {
 	m.inputTokens, m.outputTokens, m.cachedTokens = msg.inputTokens, msg.outputTokens, msg.cachedTokens
+	m.calls, m.lastIn, m.lastCached = msg.calls, msg.lastIn, msg.lastCached
+	m.gaugeSnap = msg.gauge
 	return m, waitForStream(m.streamChan)
 }
 
@@ -155,7 +157,10 @@ func (m Model) onStreamDone(streamDoneMsg) (tea.Model, tea.Cmd) {
 	m = m.closeMarkdown()
 	m = m.clearActivity()
 	if m.streamBuf != "" || m.hasStreamContent {
-		tokens := "Tokens: " + formatTokensIn(m.inputTokens, m.cachedTokens) + " / " + formatNum(m.outputTokens) + " out"
+		tokens := "turn: " + m.turnText()
+		if g := m.gauge(); g.Tokens > 0 {
+			tokens += "  ·  " + contextText(g)
+		}
 		m.viewBuf += m.streamBuf + "\n\n" + statusStyle.Render(tokens) + "\n\n"
 		m.streamBuf = ""
 	}
@@ -277,6 +282,9 @@ func (m Model) onShellDone(msg shellDoneMsg) (tea.Model, tea.Cmd) {
 func (m Model) onCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 	m = m.clearActivity()
 	m.state = stateInput
+	if m.loop != nil {
+		m.gaugeSnap = m.loop.Gauge() // the compaction's goroutine is done with the loop
+	}
 	if msg.err != nil {
 		m.viewBuf += renderBlock(errorStyle, "Compact failed: "+msg.err.Error())
 	} else {

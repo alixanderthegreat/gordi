@@ -80,9 +80,9 @@ func TestStreamHandlers(t *testing.T) {
 		t.Errorf("edit diff: %q", plain(m.streamBuf))
 	}
 
-	mm, c = m.onStreamUsage(streamUsageMsg{inputTokens: 16974, outputTokens: 1234, cachedTokens: 16801})
+	mm, c = m.onStreamUsage(streamUsageMsg{inputTokens: 16974, outputTokens: 1234, cachedTokens: 16801, calls: 3, lastIn: 6000, lastCached: 5900})
 	m = mm.(Model)
-	if c == nil || m.inputTokens != 16974 || m.cachedTokens != 16801 || m.outputTokens != 1234 {
+	if c == nil || m.inputTokens != 16974 || m.cachedTokens != 16801 || m.outputTokens != 1234 || m.calls != 3 || m.lastIn != 6000 || m.lastCached != 5900 {
 		t.Error("usage")
 	}
 	mm, c = m.onStreamWarn(streamWarnMsg{text: "careful"})
@@ -97,7 +97,7 @@ func TestStreamHandlers(t *testing.T) {
 	m = mm.(Model)
 	v := plain(m.viewBuf)
 	if m.state != stateInput || m.streamBuf != "" || m.hasStreamContent || m.streamCancel != nil || cancelled ||
-		!strings.Contains(v, "Tokens: 16,974 in (16,801 cached) / 1,234 out") || !strings.Contains(v, "✓ bash → ok") {
+		!strings.Contains(v, "turn: 3 calls read 16k (98% cached), wrote 1.2k") || !strings.Contains(v, "✓ bash → ok") {
 		t.Errorf("done: %q", v[max(0, len(v)-200):])
 	}
 	before := m.viewBuf

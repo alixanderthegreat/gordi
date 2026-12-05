@@ -4,6 +4,7 @@ package runtime
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -74,8 +75,12 @@ func TestExchangeEvents(t *testing.T) {
 	close(events)
 	var types []TurnEventType
 	var unknownDone bool
+	var calls []int
 	for ev := range events {
 		types = append(types, ev.Type)
+		if ev.Type == TurnEventUsage {
+			calls = append(calls, ev.Calls)
+		}
 		if ev.Type == TurnEventToolDone && ev.ToolName == "nosuchtool" && ev.ToolFailed && strings.HasPrefix(ev.ToolResult, "Error: ") {
 			unknownDone = true
 		}
@@ -86,6 +91,10 @@ func TestExchangeEvents(t *testing.T) {
 	}
 	if len(client.requests) != 2 {
 		t.Errorf("requests %d", len(client.requests))
+	}
+	// The counts come after each request, so a long turn's bar moves while it runs, then once more at the end.
+	if fmt.Sprint(calls) != "[1 2 2]" {
+		t.Errorf("usage events counted calls %v, want [1 2 2]", calls)
 	}
 }
 

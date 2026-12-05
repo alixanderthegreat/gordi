@@ -55,7 +55,8 @@ func (m Model) handleSlashCommand(cmd string) (tea.Model, tea.Cmd) {
 		m.loop.ClearSession()
 		m.viewBuf = renderBlock(statusStyle, "Session cleared.")
 		m.streamBuf = ""
-		m.inputTokens, m.outputTokens, m.cachedTokens = 0, 0, 0
+		m = m.clearTurnCounts()
+		m.gaugeSnap = m.loop.Gauge()
 		return m.refreshViewport(), nil
 
 	case "/session-list":
@@ -135,6 +136,7 @@ func (m Model) handleSessionCommand(parts []string) (tea.Model, tea.Cmd) {
 		if err := m.loop.LoadNamedSession(name); err != nil {
 			return m.sayErr(fmt.Sprintf("Error loading session %q: %v", name, err))
 		}
+		m.gaugeSnap = m.loop.Gauge()
 		return m.say(fmt.Sprintf("Session loaded: %s (%d messages)", name, m.loop.MessageCount()))
 	}
 
@@ -156,8 +158,26 @@ func (m Model) handleStatus() (tea.Model, tea.Cmd) {
 	fmt.Fprintf(&b, "Permission mode: %s\n", mode)
 	fmt.Fprintf(&b, "Session ID     : %s\n", m.loop.Session.ID)
 	fmt.Fprintf(&b, "Messages       : %d\n", m.loop.MessageCount())
-	fmt.Fprintf(&b, "Tokens in/out  : %s / %s out",
-		formatTokensIn(m.inputTokens, m.cachedTokens), formatNum(m.outputTokens))
+	g := m.gauge()
+	fmt.Fprintf(&b, "Context        : %s tokens of history", formatNum(g.Tokens))
+	if g.CompactAt > 0 {
+		fmt.Fprintf(&b, "; compacts at %s", formatNum(g.CompactAt))
+	}
+	fmt.Fprintf(&b, " (window %s, less %s kept for the reply)\n", formatNum(g.Window), formatNum(m.cfg.MaxTokens))
+	if m.calls > 0 {
+		fmt.Fprintf(&b, "Last turn      : %s requests read %s tokens (%s from the cache), wrote %s\n",
+			formatNum(m.calls), formatNum(m.inputTokens), formatNum(m.cachedTokens), formatNum(m.outputTokens))
+	}
+	if g.Idle > 0 {
+		cache := "likely warm"
+		if g.Cold {
+			cache = "cold: the next turn reads the history from scratch"
+			if g.CompactsFirst {
+				cache += ", so it compacts first"
+			}
+		}
+		fmt.Fprintf(&b, "Cache          : last reply %s ago, %s", shortDuration(g.Idle), cache)
+	}
 	return m.say(b.String())
 }
 
