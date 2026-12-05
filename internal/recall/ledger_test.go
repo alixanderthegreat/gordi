@@ -90,3 +90,22 @@ func TestAppend_nowhere(t *testing.T) {
 		t.Errorf("no path: %v, want nothing written and no error", err)
 	}
 }
+
+// TestCard_untilHoldsSessionSearchToBefore: a replay of an old turn asks only for what was said
+// before it; a live turn sends no bound.
+func TestCard_untilHoldsSessionSearchToBefore(t *testing.T) {
+	lib := &fakeLibrary{sessions: someSessions}
+	r := recaller(lib.server(t).URL)
+	r.Card(context.Background(), "q")
+	if _, ok := lib.bodies["/sessions/search"]["until"]; ok {
+		t.Errorf("a live turn sent until: %v", lib.bodies["/sessions/search"])
+	}
+	r.Until = time.Date(2026, 11, 28, 14, 54, 0, 0, time.FixedZone("x", -7*3600))
+	r.Card(context.Background(), "q")
+	if got := lib.bodies["/sessions/search"]["until"]; got != "2026-11-28T21:54:00Z" {
+		t.Errorf("until %v, want 2026-11-28T21:54:00Z", got)
+	}
+	if _, ok := lib.bodies["/search"]["until"]; ok {
+		t.Errorf("code search has no time to hold to, got until: %v", lib.bodies["/search"])
+	}
+}

@@ -8,8 +8,8 @@
 //   - tokens a turn: what the card cost, on every turn, and on the turns that needed nothing;
 //   - abstain: of the turns that needed nothing, the share that got no card.
 //
-// It also counts echoes, hits from the very session the turn was sent in, which only repeat what
-// the model has already read. Scoring is pure: it takes the cards as given, so a set can be scored
+// It also counts echoes, hits from the very session the turn was sent in that weren't labelled,
+// which only repeat what the model has already read. Scoring is pure: it takes the cards as given, so a set can be scored
 // again without the library, and a change to recall shows as a change in these numbers.
 package eval
 
@@ -20,6 +20,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"time"
 )
 
 // CharsPerToken is the rule of thumb Gordi's cue card counts tokens by.
@@ -27,14 +28,15 @@ const CharsPerToken = 4
 
 // Case is one labelled turn.
 type Case struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind,omitempty"`    // the question's type, e.g. code, decision, follow-up, ack
-	Repo    string   `json:"repo,omitempty"`    // the repository the turn was sent in
-	Session string   `json:"session,omitempty"` // the session it was sent in, as the library names it
-	Prev    string   `json:"prev,omitempty"`    // the turn before it, for a query former
-	Message string   `json:"message"`
-	Want    []string `json:"want,omitempty"` // IDs that would have helped; empty: nothing would have
-	Note    string   `json:"note,omitempty"` // why, for whoever checks the label
+	ID      string    `json:"id"`
+	At      time.Time `json:"at,omitempty"`      // when it was sent: a replay searches only what was said before
+	Kind    string    `json:"kind,omitempty"`    // the question's type, e.g. code, past, follow-up, quiet
+	Repo    string    `json:"repo,omitempty"`    // the repository the turn was sent in
+	Session string    `json:"session,omitempty"` // the session it was sent in, as the library names it
+	Prev    string    `json:"prev,omitempty"`    // the turn before it, for a query former
+	Message string    `json:"message"`
+	Want    []string  `json:"want,omitempty"` // IDs that would have helped; empty: nothing would have
+	Note    string    `json:"note,omitempty"` // why, for whoever checks the label
 }
 
 // Card is what recall gave a case.
@@ -46,18 +48,17 @@ type Card struct {
 }
 
 // Matches reports whether hit is want or lies inside it: a want of a file
-// ("code:repo/path") takes any line of it, a want of a session ("session:ID") any of its messages.
+// ("code:repo/path") takes any line of it, and a want without a "#" any of its parts: a session
+// ("session:ID") any of its messages, a book ("book:ID") any of its passages. A note
+// ("note:NAME") is whole.
 func Matches(hit, want string) bool {
 	if hit == want {
 		return true
 	}
-	switch {
-	case strings.HasPrefix(want, "code:"):
+	if strings.HasPrefix(want, "code:") {
 		return strings.HasPrefix(hit, want+":")
-	case strings.HasPrefix(want, "session:") && !strings.Contains(want, "#"):
-		return strings.HasPrefix(hit, want+"#")
 	}
-	return false
+	return !strings.Contains(want, "#") && strings.HasPrefix(hit, want+"#")
 }
 
 // Result is one case scored.
@@ -104,7 +105,7 @@ func Score(cases []Case, cards []Card) []Result {
 		if c.Session != "" {
 			own := "session:" + c.Session
 			for _, h := range card.Hits {
-				if Matches(h, own) {
+				if Matches(h, own) && !wanted(h, c.Want) {
 					r.Echoes++
 				}
 			}
@@ -112,6 +113,17 @@ func Score(cases []Case, cards []Card) []Result {
 		out = append(out, r)
 	}
 	return out
+}
+
+// wanted reports whether hit is one of the labelled hits. A labelled hit from the turn's own
+// session is help, not an echo: a long session's early part has been compacted away.
+func wanted(hit string, want []string) bool {
+	for _, w := range want {
+		if Matches(hit, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // Summary is a set of results in the three numbers, plus echoes.

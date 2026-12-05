@@ -14,7 +14,7 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/recall/eval"
 )
 
-const set = `{"id":"a","kind":"code","repo":"app","session":"s9","message":"why does run retry?","want":["code:app/run.go"]}
+const set = `{"id":"a","kind":"code","repo":"app","session":"s9","at":"2026-11-28T14:54:00Z","message":"why does run retry?","want":["code:app/run.go"]}
 {"id":"b","kind":"ack","session":"s9","message":"ok"}
 `
 
@@ -30,7 +30,7 @@ func write(t *testing.T, name, body string) string {
 // TestRun_asksTheLibraryAsGordiWould: each case's message is the query, code held to its repo; the
 // cards are written down and scored.
 func TestRun_asksTheLibraryAsGordiWould(t *testing.T) {
-	var repos []any
+	var repos, untils []any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -39,7 +39,8 @@ func TestRun_asksTheLibraryAsGordiWould(t *testing.T) {
 			repos = append(repos, body["repo"])
 			_ = json.NewEncoder(w).Encode([]recall.CodeHit{{BookID: "app/run.go", Line: 9, Text: "func run()"}})
 		case "/sessions/search":
-			_ = json.NewEncoder(w).Encode([]recall.SessionHit{{Session: "s9", Index: 1, At: "2026-12-01T00:00:00Z", Who: "operator", Text: "ok"}})
+			untils = append(untils, body["until"])
+			_ = json.NewEncoder(w).Encode([]recall.SessionHit{{Session: "s9", Index: 1, At: "2026-11-01T00:00:00Z", Who: "operator", Text: "ok"}})
 		}
 	}))
 	defer srv.Close()
@@ -50,6 +51,9 @@ func TestRun_asksTheLibraryAsGordiWould(t *testing.T) {
 	}
 	if len(repos) != 1 || repos[0] != "app" {
 		t.Errorf("code searched in %v; want once, in app (b has no repo)", repos)
+	}
+	if len(untils) != 2 || untils[0] != "2026-11-28T14:54:00Z" || untils[1] != nil {
+		t.Errorf("session search until %v; want a's time, then none for b (no time given)", untils)
 	}
 	f, _ := os.Open(cards)
 	defer f.Close()

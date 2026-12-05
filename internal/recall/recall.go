@@ -44,6 +44,7 @@ type Recaller struct {
 	SessionHits int
 	HitChars    int
 	BudgetChars int
+	Until       time.Time // non-zero: only what was said before it (a replay of an old turn); zero: everything
 }
 
 // New is a Recaller for the library at libraryURL, holding code search to workDir's repository.
@@ -168,7 +169,11 @@ func (r *Recaller) Card(ctx context.Context, message string) Result {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sessErr = r.post(ctx, "/sessions/search", map[string]any{"query": q, "limit": r.SessionHits}, &sessions)
+			body := map[string]any{"query": q, "limit": r.SessionHits}
+			if !r.Until.IsZero() {
+				body["until"] = r.Until.UTC().Format(time.RFC3339Nano)
+			}
+			sessErr = r.post(ctx, "/sessions/search", body, &sessions)
 		}()
 	}
 	wg.Wait()

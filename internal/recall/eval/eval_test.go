@@ -21,6 +21,11 @@ func TestMatches(t *testing.T) {
 		{"session:s1#4", "session:s1#5", false},
 		{"session:s10#4", "session:s1", false},
 		{"code:app/run.go:12", "session:app/run.go", false},
+		{"book:some-author_a-book#46", "book:some-author_a-book", true}, // a book takes any passage
+		{"book:some-author_a-book#46", "book:some-author_a-book#45", false},
+		{"book:some-author_a-book-two#1", "book:some-author_a-book", false},
+		{"note:a-note", "note:a-note", true},
+		{"note:a-note-two", "note:a-note", false},
 	} {
 		if got := Matches(c.hit, c.want); got != c.ok {
 			t.Errorf("Matches(%q, %q) = %v, want %v", c.hit, c.want, got, c.ok)
@@ -70,6 +75,15 @@ func near(a, b Summary) bool {
 	return a.Cases == b.Cases && a.Needing == b.Needing && a.Quiet == b.Quiet && a.Failed == b.Failed &&
 		eq(a.RecallAtCard, b.RecallAtCard) && eq(a.AnyOnCard, b.AnyOnCard) && eq(a.Tokens, b.Tokens) &&
 		eq(a.Abstain, b.Abstain) && eq(a.QuietTokens, b.QuietTokens) && eq(a.EchoCards, b.EchoCards)
+}
+
+// TestScore_aWantedHitFromItsOwnSessionIsNoEcho: a long session's compacted past is help.
+func TestScore_aWantedHitFromItsOwnSessionIsNoEcho(t *testing.T) {
+	c := Case{ID: "x", Session: "s9", Message: "what did we find this morning?", Want: []string{"session:s9#2"}}
+	rs := Score([]Case{c}, []Card{{ID: "x", Hits: []string{"session:s9#2", "session:s9#40"}, Chars: 10}})
+	if rs[0].Found != 1 || rs[0].Echoes != 1 {
+		t.Errorf("found %d echoes %d; want 1, 1", rs[0].Found, rs[0].Echoes)
+	}
 }
 
 // TestScore_echoNeedsTheSession: a case that doesn't say its session can't echo.
