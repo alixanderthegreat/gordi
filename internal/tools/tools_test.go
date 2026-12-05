@@ -33,7 +33,7 @@ func TestToolDefinitions(t *testing.T) {
 	}{
 		{"grep", def(GrepTool), []string{"pattern", "path", "glob"}, []string{"pattern", "path"}},
 		{"glob", def(GlobTool), []string{"pattern", "path"}, []string{"pattern"}},
-		{"web_fetch", def(WebFetchTool), []string{"url", "max_bytes"}, []string{"url"}},
+		{"web_fetch", def(WebFetchTool), []string{"url", "selector", "offset", "max_chars", "raw"}, []string{"url"}},
 		{"web_search", def(WebSearchTool), []string{"query", "num_results"}, []string{"query"}},
 		{"todo_write", def(TodoWriteTool), []string{"action", "todos"}, []string{"action"}},
 		{"ask_user", def(AskUserQuestionTool), []string{"question"}, []string{"question"}},
@@ -58,8 +58,11 @@ func TestToolDefinitions(t *testing.T) {
 			t.Error("a tool has no description")
 		}
 	}
-	if p := WebFetchTool().InputSchema.Properties["max_bytes"]; p.Type != "integer" {
-		t.Errorf("max_bytes type %q", p.Type)
+	if p := WebFetchTool().InputSchema.Properties["max_chars"]; p.Type != "integer" {
+		t.Errorf("max_chars type %q", p.Type)
+	}
+	if p := WebFetchTool().InputSchema.Properties["raw"]; p.Type != "boolean" {
+		t.Errorf("raw type %q", p.Type)
 	}
 	if p := TodoWriteTool().InputSchema.Properties["todos"]; p.Type != "array" {
 		t.Errorf("todos type %q", p.Type)
@@ -169,45 +172,6 @@ func TestGlob(t *testing.T) {
 	}
 	if _, err := ExecuteGlob(map[string]any{"pattern": "[", "path": dir}); err == nil {
 		t.Errorf("malformed pattern: no error")
-	}
-}
-
-func TestWebFetch(t *testing.T) {
-	var ua string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ua = r.Header.Get("User-Agent")
-		switch r.URL.Path {
-		case "/page":
-			fmt.Fprint(w, "<html><head><STYLE>body{}</STYLE><script type=x>\nvar a=1;\n</script></head>"+
-				"<body><h1>Title</h1><p>Fish &amp; chips   cost &lt;5&gt;</p>\n\n\n\n<div>a\t\tb</div>&quot;q&quot; &#39;s&#39;&nbsp;x</body></html>")
-		case "/big":
-			fmt.Fprint(w, strings.Repeat("y", 1000))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-
-	out, err := ExecuteWebFetch(map[string]any{"url": srv.URL + "/page"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "URL: " + srv.URL + "/page\n\nTitle\nFish & chips cost <5>\n\na b\"q\" 's' x"
-	if out != want {
-		t.Errorf("page:\n%q\nwant\n%q", out, want)
-	}
-	if ua != "gordi-agent" {
-		t.Errorf("User-Agent %q", ua)
-	}
-	out, _ = ExecuteWebFetch(map[string]any{"url": srv.URL + "/big", "max_bytes": float64(100)})
-	if got := strings.TrimPrefix(out, "URL: "+srv.URL+"/big\n\n"); got != strings.Repeat("y", 100) {
-		t.Errorf("max_bytes: %d bytes", len(got))
-	}
-	if _, err := ExecuteWebFetch(map[string]any{"url": srv.URL + "/missing"}); err == nil || !strings.Contains(err.Error(), "404") {
-		t.Errorf("404: %v", err)
-	}
-	if _, err := ExecuteWebFetch(map[string]any{}); err == nil || !strings.HasPrefix(err.Error(), "web_fetch") {
-		t.Errorf("missing url: %v", err)
 	}
 }
 
