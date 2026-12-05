@@ -8,7 +8,7 @@ require (
 	github.com/charmbracelet/glamour v1.0.0
 	github.com/charmbracelet/lipgloss v1.1.1-0.20250404203927-76690c660834
 	github.com/charmbracelet/x/ansi v0.11.6
-	github.com/chromedp/cdproto v0.159.0
+	github.com/chromedp/cdproto v0.160.12
 	github.com/kyokomi/emoji/v2 v2.2.13
 	github.com/mattn/go-runewidth v0.0.19
 )
@@ -24,7 +24,7 @@ require (
 	github.com/charmbracelet/x/cellbuf v0.0.15 // indirect
 	github.com/charmbracelet/x/exp/slice v0.0.0-20250327172914-2fdc97757edf // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
-	github.com/chromedp/chromedp v0.21.1-0.20261104202201-34212a4888b0
+	github.com/chromedp/chromedp v0.21.1-0.20261205173030-b72f05e8eaaf
 	github.com/clipperhouse/displaywidth v0.9.0 // indirect
 	github.com/clipperhouse/stringish v0.1.1 // indirect
 	github.com/clipperhouse/uax29/v2 v2.5.0 // indirect
@@ -49,4 +49,4 @@ require (
 	golang.org/x/text v0.30.0 // indirect
 )
 
-replace github.com/chromedp/chromedp => github.com/alixanderthegreat/chromedp v0.21.1-0.20261104202201-34212a4888b0
+replace github.com/chromedp/chromedp => github.com/alixanderthegreat/chromedp v0.21.1-0.20261205173030-b72f05e8eaaf
