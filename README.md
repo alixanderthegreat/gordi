@@ -151,6 +151,13 @@ Gordi reaches only what you configure, and the tools the model calls:
 - **Models**: the endpoint in `base_url`, or Anthropic's or OpenAI's API.
 - **web_search**: DuckDuckGo, with no key; Brave's search API instead when `BRAVE_API_KEY` is
   set. `web_fetch` fetches the pages the model asks for.
+- **web_fetch** renders a page in a headless Chromium when one is on `PATH` (`chromium`,
+  `chromium-browser`, `google-chrome`), or the one `GORDI_BROWSER` names; `GORDI_BROWSER=off` keeps
+  it to plain HTTP. The page's scripts run, so each fetch gets a throwaway profile (no cookies, no
+  logins), downloads are refused, the browser is killed after 30 s at most, and the page's own
+  requests may not reach loopback or private addresses unless the URL you fetched is on that host.
+  The model gets the page's main text in parts, with the page's script URLs; `raw` returns a body as
+  served.
 - **Telemetry**: off unless `telemetry_url` is set; then counts, durations and tool names go
   to its `/events`, never prompts or replies. `GORDI_TELEMETRY=off` turns it off regardless.
 - **Voice**: recordings and the text to speak go to the configured endpoint's audio API.
