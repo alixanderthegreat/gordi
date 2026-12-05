@@ -36,6 +36,7 @@ type ConversationLoop struct {
 	ReadFiles    map[string]bool   // absolute paths read with read_file this session
 	Telemetry    *telemetry.Sender // nil sends nothing
 	Recall       *recall.Recaller  // nil: no recall part on the cue card (GORDI_RECALL unset)
+	RecallLedger string            // where each lookup's hits are written down; "": nowhere
 
 	repeats      repeatGuard      // the same call giving the same result again (repeat.go)
 	shellNotes   []string         // ! commands since the last message (shell_notes.go)
@@ -53,7 +54,7 @@ type ConversationLoop struct {
 // NewConversationLoop builds a loop for cfg with the built-in tools and a fresh session.
 func NewConversationLoop(cfg *Config, client api.APIClient) *ConversationLoop {
 	workDir, _ := os.Getwd()
-	return &ConversationLoop{
+	loop := &ConversationLoop{
 		Client:  client,
 		Session: NewSession(),
 		Tools: []api.Tool{
@@ -74,6 +75,10 @@ func NewConversationLoop(cfg *Config, client api.APIClient) *ConversationLoop {
 		Usage:        usage.NewTracker(cfg.Model),
 		ReadFiles:    map[string]bool{},
 	}
+	if loop.Recall != nil {
+		loop.RecallLedger = recallLedger()
+	}
+	return loop
 }
 
 // allTools is what the model is offered: the loop's own tools, then any MCP server's.
