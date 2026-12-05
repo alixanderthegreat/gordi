@@ -51,6 +51,15 @@ func TestHUD(t *testing.T) {
 	if bar := plain(busy.renderStatusBar()); !strings.Contains(bar, "last 19k, cold") {
 		t.Errorf("cold request: %q", bar)
 	}
+	// A new turn starts with no counts until its first request: the last turn's aren't "this turn".
+	mm, _ := m.startTurn("go on")
+	started := mm.(Model)
+	if bar := plain(started.renderStatusBar()); strings.Contains(bar, "turn:") || started.calls != 0 {
+		t.Errorf("turn start: %q", bar)
+	}
+	if started.streamCancel != nil {
+		started.streamCancel()
+	}
 	// GORDI_HUD_DUMP=FILE writes the views for a look by eye.
 	if f := os.Getenv("GORDI_HUD_DUMP"); f != "" {
 		var b strings.Builder
