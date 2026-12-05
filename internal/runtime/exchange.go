@@ -86,7 +86,7 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 	loop.checkpoint(events)
 	loop.emitCard()
 
-	var totalIn, totalOut, totalCached int
+	var totalIn, totalOut, totalCached, calls, lastIn, lastCached int
 	streak := 0 // invalid tool inputs in a row, across the whole exchange
 	loop.repeats = repeatGuard{}
 	toolRounds, nudged := 0, false
@@ -119,12 +119,18 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 		}
 
 		totalOut += out
+		calls++
+		lastIn, lastCached = in, cached
 		if in > 0 {
 			// How full the context is now, not a sum.
 			loop.Compaction.LastInputTokens = in
 			totalIn += in
 			totalCached += cached
 		}
+		// The turn so far, after every request: a long turn (hours of tool rounds) showed the
+		// last turn's sums until it ended.
+		events <- TurnEvent{Type: TurnEventUsage, InputTokens: totalIn, OutputTokens: totalOut, CachedTokens: totalCached,
+			Calls: calls, LastInputTokens: in, LastCachedTokens: cached}
 
 		if stop == "tool_use" {
 			toolRounds++
@@ -152,7 +158,8 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 		loop.Usage.Add(totalIn, totalOut, 0, totalCached)
 	}
 	loop.checkpoint(events)
-	events <- TurnEvent{Type: TurnEventUsage, InputTokens: totalIn, OutputTokens: totalOut, CachedTokens: totalCached}
+	events <- TurnEvent{Type: TurnEventUsage, InputTokens: totalIn, OutputTokens: totalOut, CachedTokens: totalCached,
+		Calls: calls, LastInputTokens: lastIn, LastCachedTokens: lastCached}
 	events <- TurnEvent{Type: TurnEventDone}
 	return nil
 }

@@ -545,7 +545,8 @@ func turnEventMsg(ev runtime.TurnEvent) tea.Msg {
 	case runtime.TurnEventToolDone:
 		return streamToolDoneMsg{name: ev.ToolName, result: printable(ev.ToolResult), failed: ev.ToolFailed}
 	case runtime.TurnEventUsage:
-		return streamUsageMsg{inputTokens: ev.InputTokens, outputTokens: ev.OutputTokens, cachedTokens: ev.CachedTokens}
+		return streamUsageMsg{inputTokens: ev.InputTokens, outputTokens: ev.OutputTokens, cachedTokens: ev.CachedTokens,
+			calls: ev.Calls, lastIn: ev.LastInputTokens, lastCached: ev.LastCachedTokens}
 	case runtime.TurnEventDone:
 		return streamDoneMsg{}
 	case runtime.TurnEventError:

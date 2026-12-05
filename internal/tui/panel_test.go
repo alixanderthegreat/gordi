@@ -17,6 +17,7 @@ func TestShortModel(t *testing.T) {
 		"example/Coder-7B-Instruct-Q4_K_M.gguf": "Coder-7B-Instruct",
 		"example/Coder-7B-IQ4_XS":               "Coder-7B",
 		"example/Coder-7B-bf16":                 "Coder-7B",
+		"local/Big-27B-MTP-Q4_K_M-gordi":        "Big-27B-MTP",
 		"gpt-4o":                                "gpt-4o",
 		"claude-sonnet-5-5":                     "claude-sonnet-5-5",
 	} {

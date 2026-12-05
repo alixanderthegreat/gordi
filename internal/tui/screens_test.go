@@ -274,7 +274,7 @@ func TestWaitForStream(t *testing.T) {
 	ch <- runtime.TurnEvent{Type: runtime.TurnEventToolDraft, ToolName: "write_file", ToolInput: "a.go", DraftBytes: 2048}
 	ch <- runtime.TurnEvent{Type: runtime.TurnEventToolProgress, ToolName: "review", ToolInput: "step 2"}
 	ch <- runtime.TurnEvent{Type: runtime.TurnEventToolDone, ToolName: "bash", ToolResult: "out", ToolFailed: true}
-	ch <- runtime.TurnEvent{Type: runtime.TurnEventUsage, InputTokens: 1, OutputTokens: 2, CachedTokens: 3}
+	ch <- runtime.TurnEvent{Type: runtime.TurnEventUsage, InputTokens: 1, OutputTokens: 2, CachedTokens: 3, Calls: 4, LastInputTokens: 5, LastCachedTokens: 6}
 	ch <- runtime.TurnEvent{Type: runtime.TurnEventError, Err: errors.New("x")}
 	ch <- runtime.TurnEvent{Type: runtime.TurnEventPermissionAsk, ToolName: "bash", ToolInput: "rm", PermReply: reply}
 	ch <- runtime.TurnEvent{Type: runtime.TurnEventAskUser, ToolInput: "which?", AskUserReply: ask}
@@ -299,7 +299,7 @@ func TestWaitForStream(t *testing.T) {
 	if m, ok := next().(streamToolDoneMsg); !ok || m.name != "bash" || m.result != "out" || !m.failed {
 		t.Error("tool done")
 	}
-	if m, ok := next().(streamUsageMsg); !ok || m.inputTokens != 1 || m.outputTokens != 2 || m.cachedTokens != 3 {
+	if m, ok := next().(streamUsageMsg); !ok || m.inputTokens != 1 || m.outputTokens != 2 || m.cachedTokens != 3 || m.calls != 4 || m.lastIn != 5 || m.lastCached != 6 {
 		t.Error("usage")
 	}
 	if m, ok := next().(streamErrMsg); !ok || m.err.Error() != "x" {

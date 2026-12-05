@@ -25,12 +25,23 @@ func (m Model) panelInfo() []string {
 		lines = append(lines, headerStyle.Render(shortModel(m.cfg.Model)),
 			modelTagStyle.Render(m.cfg.ProviderName+" · "+appVersion))
 		lines = append(lines, modelTagStyle.Render(m.modeLabel()))
-		if m.inputTokens > 0 || m.outputTokens > 0 {
-			lines = append(lines, statusStyle.Render("in  "+shortCount(m.inputTokens)))
-			if m.cachedTokens > 0 {
-				lines = append(lines, statusStyle.Render("    "+shortCount(m.cachedTokens)+" cached"))
+		if g := m.gauge(); g.Tokens > 0 {
+			lines = append(lines, statusStyle.Render(contextText(g)))
+			if c := cacheText(g); c != "" && m.state != stateBusy {
+				lines = append(lines, warnStyle.Render("idle "+shortDuration(g.Idle)+": cold"))
 			}
-			lines = append(lines, statusStyle.Render("out "+shortCount(m.outputTokens)))
+		}
+		if m.calls > 0 {
+			label := "last turn"
+			if m.state == stateBusy {
+				label = "this turn"
+			}
+			lines = append(lines, statusStyle.Render(label+": "+plural(m.calls, "call")))
+			lines = append(lines, statusStyle.Render(" read "+shortCount(m.inputTokens)))
+			if m.inputTokens > 0 && m.cachedTokens > 0 {
+				lines = append(lines, statusStyle.Render(fmt.Sprintf("  %d%% from cache", m.cachedTokens*100/m.inputTokens)))
+			}
+			lines = append(lines, statusStyle.Render(" wrote "+shortCount(m.outputTokens)))
 		}
 		if id := m.loop.Session.ID; id != "" {
 			lines = append(lines, statusStyle.Render("session …"+id[max(len(id)-6, 0):]))
@@ -56,7 +67,8 @@ func (m Model) panelInfo() []string {
 	return lines
 }
 
-var quantSuffix = regexp.MustCompile(`(?i)(\.gguf)$|[-_.](i?q\d\w*|f16|bf16|fp16|fp8)(\.gguf)?$`)
+// quantSuffix is a quant tag at the name's end, and any short tag after it ("-Q4_K_M-gordi").
+var quantSuffix = regexp.MustCompile(`(?i)(\.gguf)$|[-_.](i?q\d\w*|f16|bf16|fp16|fp8)(-[a-z0-9]+)?(\.gguf)?$`)
 
 // shortModel is a model's name in the panel's width: without its org prefix (org/name) and its
 // quantization suffix (-Q6_K, .gguf). The full name is /model's.

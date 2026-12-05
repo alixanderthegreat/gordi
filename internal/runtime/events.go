@@ -12,7 +12,8 @@ const (
 	TurnEventToolStart
 	// TurnEventToolDone carries a tool call's result.
 	TurnEventToolDone
-	// TurnEventUsage carries token counts for a request.
+	// TurnEventUsage carries the turn's token counts so far: sent after each request, and once more
+	// at the turn's end.
 	TurnEventUsage
 	// TurnEventDone ends the turn.
 	TurnEventDone
@@ -64,11 +65,16 @@ type TurnEvent struct {
 	ToolResult string
 	ToolFailed bool
 
-	// Token counts (TurnEventUsage), and how much of a call has been drafted (TurnEventToolDraft).
-	InputTokens  int
-	OutputTokens int
-	CachedTokens int
-	DraftBytes   int
+	// Token counts (TurnEventUsage): sums over the turn's requests so far, how many there were,
+	// and the latest one's own prompt and cache hit. And how much of a call has been drafted
+	// (TurnEventToolDraft).
+	InputTokens      int
+	OutputTokens     int
+	CachedTokens     int
+	Calls            int
+	LastInputTokens  int
+	LastCachedTokens int
+	DraftBytes       int
 
 	Err error
 

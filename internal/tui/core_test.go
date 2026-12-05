@@ -132,8 +132,9 @@ func TestViews(t *testing.T) {
 	}
 	m.width = 400 // room for the whole bar
 	m.inputTokens, m.cachedTokens, m.outputTokens, m.state, m.queued = 16974, 16801, 1234, stateBusy, ""
+	m.calls, m.lastIn, m.lastCached = 3, 6000, 5940
 	bar := plain(m.renderStatusBar())
-	if !strings.HasPrefix(bar, "Tokens: 16,974 in (16,801 cached) / 1,234 out  │  Session: ") || !strings.HasSuffix(bar, "  │  Esc to cancel  │  Enter sends a message to its next step  │  [openai] m") {
+	if !strings.HasPrefix(bar, "this turn: 3 calls read 16k (98% cached), wrote 1.2k; last 6.0k, 99% cached  │  Session: ") || !strings.HasSuffix(bar, "  │  Esc to cancel  │  Enter sends a message to its next step  │  [openai] m") {
 		t.Errorf("status %q", bar)
 	}
 	m.queued = "/x"

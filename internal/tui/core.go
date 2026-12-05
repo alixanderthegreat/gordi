@@ -56,7 +56,7 @@ type (
 		failed       bool
 	}
 	streamToolDraftMsg  struct{ key, text string }
-	streamUsageMsg      struct{ inputTokens, outputTokens, cachedTokens int }
+	streamUsageMsg      struct{ inputTokens, outputTokens, cachedTokens, calls, lastIn, lastCached int }
 	streamDoneMsg       struct{}
 	streamErrMsg        struct{ err error }
 	streamWarnMsg       struct{ text string }
@@ -124,9 +124,14 @@ type Model struct {
 	mdText  string
 
 	// Token counts.
+	// The turn's token counts (this one while it runs, else the last): sums over its requests, how
+	// many there were, and the latest request's own prompt and cache hit (hud.go).
 	inputTokens  int
 	outputTokens int
 	cachedTokens int
+	calls        int
+	lastIn       int
+	lastCached   int
 
 	// The running turn.
 	hasStreamContent bool
@@ -451,15 +456,15 @@ func (m Model) modeLabel() string {
 	return "⚡ " + mode.String()
 }
 
-// renderStatusBar is the bottom line: tokens, session, what keys do mid-turn, voice, and last
+// renderStatusBar is the bottom line: the context, the turn and the cache (hud.go), the session, what keys do mid-turn, voice, and last
 // the provider and model, which the cut to the width takes first.
 func (m Model) renderStatusBar() string {
 	const sep = "  │  "
-	session := "Session: " + m.loop.Session.ID
-	bar := session
-	if m.inputTokens > 0 || m.outputTokens > 0 || m.cachedTokens > 0 {
-		bar = "Tokens: " + formatTokensIn(m.inputTokens, m.cachedTokens) + " / " + formatNum(m.outputTokens) + " out" + sep + session
+	bar := ""
+	for _, p := range m.hudParts() {
+		bar += p + sep
 	}
+	bar += "Session: " + m.loop.Session.ID
 	if m.state == stateBusy {
 		bar += sep + "Esc to cancel"
 		if m.queued != "" {

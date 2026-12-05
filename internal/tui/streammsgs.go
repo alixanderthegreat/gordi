@@ -143,9 +143,10 @@ func (m Model) onStreamToolDone(msg streamToolDoneMsg) (tea.Model, tea.Cmd) {
 	return m, waitForStream(m.streamChan)
 }
 
-// onStreamUsage keeps the turn's token counts for the status bar.
+// onStreamUsage keeps the turn's token counts so far for the status bar: it comes after every request.
 func (m Model) onStreamUsage(msg streamUsageMsg) (tea.Model, tea.Cmd) {
 	m.inputTokens, m.outputTokens, m.cachedTokens = msg.inputTokens, msg.outputTokens, msg.cachedTokens
+	m.calls, m.lastIn, m.lastCached = msg.calls, msg.lastIn, msg.lastCached
 	return m, waitForStream(m.streamChan)
 }
 
@@ -155,7 +156,10 @@ func (m Model) onStreamDone(streamDoneMsg) (tea.Model, tea.Cmd) {
 	m = m.closeMarkdown()
 	m = m.clearActivity()
 	if m.streamBuf != "" || m.hasStreamContent {
-		tokens := "Tokens: " + formatTokensIn(m.inputTokens, m.cachedTokens) + " / " + formatNum(m.outputTokens) + " out"
+		tokens := "turn: " + m.turnText()
+		if g := m.gauge(); g.Tokens > 0 {
+			tokens += "  ·  " + contextText(g)
+		}
 		m.viewBuf += m.streamBuf + "\n\n" + statusStyle.Render(tokens) + "\n\n"
 		m.streamBuf = ""
 	}
