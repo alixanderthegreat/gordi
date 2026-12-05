@@ -76,6 +76,9 @@ type TurnEvent struct {
 	LastCachedTokens int
 	DraftBytes       int
 
+	// Gauge (TurnEventUsage) is the context and cache as the request left them, taken on the turn's goroutine.
+	Gauge ContextGauge
+
 	Err error
 
 	// The caller answers a permission question, or a question for the user, on these.

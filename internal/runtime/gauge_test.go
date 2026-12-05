@@ -29,6 +29,10 @@ func TestGauge(t *testing.T) {
 	if g.Idle != 20*time.Minute || g.Cold || g.CompactsFirst {
 		t.Errorf("20 minutes idle: %+v", g)
 	}
+	// The TUI keeps that copy and ages it: two hours on, it is cold and compacts first.
+	if later := g.At(t0.Add(2 * time.Hour)); later.Idle != 140*time.Minute || !later.Cold || !later.CompactsFirst {
+		t.Errorf("the copy two hours on: %+v", later)
+	}
 
 	loop.lastReply = t0.Add(-3 * time.Hour)
 	if g := loop.Gauge(); g.Idle != 3*time.Hour || !g.Cold || !g.CompactsFirst {

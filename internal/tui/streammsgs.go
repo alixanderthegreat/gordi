@@ -147,6 +147,7 @@ func (m Model) onStreamToolDone(msg streamToolDoneMsg) (tea.Model, tea.Cmd) {
 func (m Model) onStreamUsage(msg streamUsageMsg) (tea.Model, tea.Cmd) {
 	m.inputTokens, m.outputTokens, m.cachedTokens = msg.inputTokens, msg.outputTokens, msg.cachedTokens
 	m.calls, m.lastIn, m.lastCached = msg.calls, msg.lastIn, msg.lastCached
+	m.gaugeSnap = msg.gauge
 	return m, waitForStream(m.streamChan)
 }
 
@@ -281,6 +282,7 @@ func (m Model) onShellDone(msg shellDoneMsg) (tea.Model, tea.Cmd) {
 func (m Model) onCompactDone(msg compactDoneMsg) (tea.Model, tea.Cmd) {
 	m = m.clearActivity()
 	m.state = stateInput
+	m.gaugeSnap = m.loop.Gauge() // the compaction's goroutine is done with the loop
 	if msg.err != nil {
 		m.viewBuf += renderBlock(errorStyle, "Compact failed: "+msg.err.Error())
 	} else {

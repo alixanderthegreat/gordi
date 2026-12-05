@@ -130,7 +130,7 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 		// The turn so far, after every request: a long turn (hours of tool rounds) showed the
 		// last turn's sums until it ended.
 		events <- TurnEvent{Type: TurnEventUsage, InputTokens: totalIn, OutputTokens: totalOut, CachedTokens: totalCached,
-			Calls: calls, LastInputTokens: in, LastCachedTokens: cached}
+			Calls: calls, LastInputTokens: in, LastCachedTokens: cached, Gauge: loop.Gauge()}
 
 		if stop == "tool_use" {
 			toolRounds++
@@ -159,7 +159,7 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 	}
 	loop.checkpoint(events)
 	events <- TurnEvent{Type: TurnEventUsage, InputTokens: totalIn, OutputTokens: totalOut, CachedTokens: totalCached,
-		Calls: calls, LastInputTokens: lastIn, LastCachedTokens: lastCached}
+		Calls: calls, LastInputTokens: lastIn, LastCachedTokens: lastCached, Gauge: loop.Gauge()}
 	events <- TurnEvent{Type: TurnEventDone}
 	return nil
 }

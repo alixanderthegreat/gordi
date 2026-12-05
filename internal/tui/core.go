@@ -55,8 +55,11 @@ type (
 		name, result string
 		failed       bool
 	}
-	streamToolDraftMsg  struct{ key, text string }
-	streamUsageMsg      struct{ inputTokens, outputTokens, cachedTokens, calls, lastIn, lastCached int }
+	streamToolDraftMsg struct{ key, text string }
+	streamUsageMsg     struct {
+		inputTokens, outputTokens, cachedTokens, calls, lastIn, lastCached int
+		gauge                                                              runtime.ContextGauge
+	}
 	streamDoneMsg       struct{}
 	streamErrMsg        struct{ err error }
 	streamWarnMsg       struct{ text string }
@@ -132,6 +135,8 @@ type Model struct {
 	calls        int
 	lastIn       int
 	lastCached   int
+	// gaugeSnap is the context gauge as last taken where nothing was changing the loop (hud.go).
+	gaugeSnap runtime.ContextGauge
 
 	// The running turn.
 	hasStreamContent bool
@@ -215,6 +220,7 @@ func NewModel(cfg *runtime.Config, loop *runtime.ConversationLoop) Model {
 		tools:       toolsFromHistory(loop.Session.Messages),
 		md:          md,
 		wrapped:     &wrapCache{},
+		gaugeSnap:   loop.Gauge(),
 	}
 	m.sendModeEvent("start")
 	return m

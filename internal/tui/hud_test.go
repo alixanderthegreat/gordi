@@ -24,6 +24,7 @@ func hudModel(t *testing.T, tokens int, idle time.Duration) Model {
 	m.loop.Session.UpdatedAt = time.Now().Add(-idle)
 	m.inputTokens, m.cachedTokens, m.outputTokens, m.calls = 10031025, 9814336, 48013, 412
 	m.lastIn, m.lastCached = 45687, 45120
+	m.gaugeSnap = m.loop.Gauge() // as the runtime would send it
 	return m
 }
 

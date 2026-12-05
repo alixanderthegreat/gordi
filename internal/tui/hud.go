@@ -88,12 +88,11 @@ func (m Model) clearTurnCounts() Model {
 	return m
 }
 
-// gauge is the loop's context gauge; empty before there is a loop.
+// gauge is the context gauge as last taken, aged to now. View runs while a turn changes the loop on
+// its own goroutine, so it never reads the loop itself: the runtime sends a gauge with each request's
+// counts, and the TUI takes one between turns (start, /clear, /session load, /compact).
 func (m Model) gauge() runtime.ContextGauge {
-	if m.loop == nil {
-		return runtime.ContextGauge{}
-	}
-	return m.loop.Gauge()
+	return m.gaugeSnap.At(time.Now())
 }
 
 // hudParts are the status bar's token sections, in order: the context, then the turn (this one
