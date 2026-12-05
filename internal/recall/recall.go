@@ -1,6 +1,7 @@
 // Package recall builds the recall part of the cue card: what the library holds that bears on the
-// message about to be sent - code from this repository and what was said in past sessions - found
-// by searching for the message itself, so the model reads it before it starts (#32).
+// message about to be sent - code from the repositories the library indexes and what was said in
+// past sessions - so the model reads it before it starts (#32). A message with nothing to look up
+// gets no card, and a short one is searched with the end of the reply it answers (query.go).
 //
 // It is context, not instruction: hits and their sources, nothing telling the model what to do with
 // them. Off unless GORDI_RECALL=1. Every failure (no library, a timeout, nothing found) is an
@@ -37,7 +38,8 @@ const (
 // Recaller asks the library for what bears on a message.
 type Recaller struct {
 	URL         string // the library's base, e.g. https://host/library
-	Repo        string // the repository the code search is held to; empty: no code search
+	Repo        string // the repository the work is in, for the ledger; code search covers every repository
+	Exclude     string // a session whose messages never come back: the one being had, as the library names it
 	HTTP        *http.Client
 	Timeout     time.Duration
 	CodeHits    int
@@ -47,7 +49,11 @@ type Recaller struct {
 	Until       time.Time // non-zero: only what was said before it (a replay of an old turn); zero: everything
 }
 
-// New is a Recaller for the library at libraryURL, holding code search to workDir's repository.
+// sessionAsk is how many session hits to ask for per one wanted, so that enough are left after
+// the session being had is taken out.
+const sessionAsk = 3
+
+// New is a Recaller for the library at libraryURL, for work in workDir's repository.
 func New(libraryURL, workDir string) *Recaller {
 	return &Recaller{
 		URL:         strings.TrimRight(libraryURL, "/"),
@@ -126,6 +132,7 @@ func (h SessionHit) ID() string { return fmt.Sprintf("session:%s#%d", h.Session,
 
 // Result is a card and how it was made, for the cue card's accounting.
 type Result struct {
+	Query       string // what was searched for; empty when the message had nothing to look up
 	Text        string
 	CodeHits    int
 	SessionHits int
@@ -134,12 +141,16 @@ type Result struct {
 	Err         error // the first failure, if any part failed; Text holds what did arrive
 }
 
-// Card searches the library for message and renders what it finds. A nil Recaller, an empty
-// message, or a library that can't be reached gives an empty Text.
-func (r *Recaller) Card(ctx context.Context, message string) Result {
+// Card searches the library for message, sent after the reply prev, and renders what it finds. A
+// nil Recaller, a message with nothing to look up, or a library that can't be reached gives an
+// empty Text.
+func (r *Recaller) Card(ctx context.Context, message, prev string) Result {
 	start := time.Now()
-	q := strings.TrimSpace(message)
-	if r == nil || r.URL == "" || q == "" {
+	if r == nil || r.URL == "" {
+		return Result{}
+	}
+	q, ok := Query(message, prev)
+	if !ok {
 		return Result{}
 	}
 	if len(q) > maxQueryChars {
@@ -158,18 +169,22 @@ func (r *Recaller) Card(ctx context.Context, message string) Result {
 		codeErr  error
 		sessErr  error
 	)
-	if r.Repo != "" && r.CodeHits > 0 {
+	if r.CodeHits > 0 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			codeErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "code", "repo": r.Repo, "limit": r.CodeHits}, &code)
+			codeErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "code", "limit": r.CodeHits}, &code)
 		}()
 	}
 	if r.SessionHits > 0 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			body := map[string]any{"query": q, "limit": r.SessionHits}
+			limit := r.SessionHits
+			if r.Exclude != "" {
+				limit *= sessionAsk
+			}
+			body := map[string]any{"query": q, "limit": limit}
 			if !r.Until.IsZero() {
 				body["until"] = r.Until.UTC().Format(time.RFC3339Nano)
 			}
@@ -178,7 +193,8 @@ func (r *Recaller) Card(ctx context.Context, message string) Result {
 	}
 	wg.Wait()
 
-	res := Result{Elapsed: time.Since(start)}
+	sessions = r.others(sessions)
+	res := Result{Query: q, Elapsed: time.Since(start)}
 	if codeErr != nil {
 		code, res.Err = nil, codeErr
 	}
@@ -190,6 +206,20 @@ func (r *Recaller) Card(ctx context.Context, message string) Result {
 	}
 	res.Text, res.Hits, res.CodeHits, res.SessionHits = r.render(code, sessions)
 	return res
+}
+
+// others is hits without the excluded session's, at most SessionHits of them.
+func (r *Recaller) others(hits []SessionHit) []SessionHit {
+	out := make([]SessionHit, 0, r.SessionHits)
+	for _, h := range hits {
+		if len(out) == r.SessionHits {
+			break
+		}
+		if r.Exclude == "" || h.Session != r.Exclude {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 func (r *Recaller) post(ctx context.Context, path string, body any, into any) error {
@@ -234,7 +264,7 @@ func (r *Recaller) render(code []CodeHit, sessions []SessionHit) (string, []Hit,
 		used += len(head) + len(item)
 		return true
 	}
-	head := fmt.Sprintf("\n## Code in %s\n\n", r.Repo)
+	head := "\n## Code\n\n"
 	for _, h := range code {
 		name := ""
 		if h.Name != "" {

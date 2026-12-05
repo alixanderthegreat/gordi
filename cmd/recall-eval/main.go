@@ -4,8 +4,8 @@
 //	recall-eval -set cases.jsonl -score cards.jsonl [-json]
 //
 // The first form sends each case's message through recall as Gordi would, against the library at
-// -library (else GORDI_LIBRARY_URL), with code search held to the case's repo and session search
-// to what was said before the case's time, writes each card to -cards and prints the scores. The
+// -library (else GORDI_LIBRARY_URL): after the case's prev, with its own session left out and
+// session search held to what was said before the case's time, writes each card to -cards and prints the scores. The
 // code index is today's: a replay can find code written after the turn. The second scores cards
 // made before, without the library.
 //
@@ -94,17 +94,18 @@ func readCases(path string) ([]eval.Case, error) {
 	return cases, nil
 }
 
-// ask makes each case's card the way Gordi does today: the message as the query, code held to the
-// case's repository, past sessions to before the case. One at a time, so the library isn't asked
+// ask makes each case's card the way Gordi does: the message after the reply before it, the
+// case's own session left out, past sessions held to before the case. One at a time, so the library isn't asked
 // for more than a person would.
 func ask(ctx context.Context, library string, cases []eval.Case) []eval.Card {
 	cards := make([]eval.Card, 0, len(cases))
 	for _, c := range cases {
 		r := recall.New(library, "")
 		r.Repo = c.Repo
+		r.Exclude = c.Session
 		r.Until = c.At               // what was said after the turn wasn't there to find
 		r.Timeout = 30 * time.Second // a cold embedder is slow; a turn would give up sooner, a score shouldn't
-		res := r.Card(ctx, c.Message)
+		res := r.Card(ctx, c.Message, c.Prev)
 		card := eval.Card{ID: c.ID, Chars: len(res.Text), Failed: res.Err != nil}
 		for _, h := range res.Hits {
 			card.Hits = append(card.Hits, h.ID)

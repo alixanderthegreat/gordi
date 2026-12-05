@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/alixanderthegreat/gordi/internal/api"
 	gctx "github.com/alixanderthegreat/gordi/internal/context"
 	"github.com/alixanderthegreat/gordi/internal/recall"
 )
@@ -195,7 +196,7 @@ func TestRecall_writesTheLedger(t *testing.T) {
 	if err := json.Unmarshal(raw, &e); err != nil {
 		t.Fatalf("%v: %s", err, raw)
 	}
-	if e.Session != loop.Session.ID || e.Repo != "gordi" || e.Query != "why does compaction keep a quarter?" ||
+	if e.Session != loop.Session.ID || e.Repo != "gordi" || e.Message != "why does compaction keep a quarter?" || e.Query != e.Message ||
 		len(e.Hits) != 2 || e.Hits[0].ID != "code:gordi/internal/runtime/compactbase.go:60" || e.Chars == 0 {
 		t.Errorf("ledger entry %+v", e)
 	}
@@ -217,5 +218,44 @@ func TestNewConversationLoop_ledgerOnlyWithRecall(t *testing.T) {
 	l := NewConversationLoop(&Config{Model: "m", Recall: true, LibraryURL: "http://lib.example/library"}, &scriptedClient{})
 	if want := filepath.Join(os.Getenv("HOME"), ".local", "share"); !strings.HasPrefix(l.RecallLedger, want) || filepath.Base(l.RecallLedger) != recall.LedgerName {
 		t.Errorf("recall on, ledger %q; want %s/.../%s", l.RecallLedger, want, recall.LedgerName)
+	}
+}
+
+// TestRecall_shortMessageCarriesTheReplyAndLeavesThisSessionOut: a short message is looked up
+// with the end of the reply it answers, and this session, already in the history, isn't searched.
+func TestRecall_shortMessageCarriesTheReplyAndLeavesThisSessionOut(t *testing.T) {
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if r.URL.Path == "/sessions/search" {
+			queries = append(queries, body["query"].(string))
+			_ = json.NewEncoder(w).Encode([]recall.SessionHit{{Session: LibrarySessionID(""), Text: "x"}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]recall.CodeHit{})
+	}))
+	defer srv.Close()
+	loop := newScriptedLoop(&scriptedClient{}, nil)
+	loop.Recall = recall.New(srv.URL, "")
+	loop.Session.Messages = append(loop.Session.Messages,
+		api.Message{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: "what next?"}}},
+		api.Message{Role: "assistant", Content: []api.ContentBlock{{Type: "text", Text: "I can build the compaction trigger next."}}})
+	send(t, loop, "go ahead, start step 2")
+	if loop.Recall.Exclude != "claw-code-go:"+loop.Session.ID || loop.Session.ID == "" {
+		t.Errorf("exclude %q for session %q", loop.Recall.Exclude, loop.Session.ID)
+	}
+	if len(queries) != 1 || queries[0] != "I can build the compaction trigger next.\n\ngo ahead, start step 2" {
+		t.Errorf("queries %q", queries)
+	}
+	send(t, loop, "merged")
+	if len(queries) != 1 {
+		t.Errorf("an acknowledgement was looked up: %q", queries)
+	}
+}
+
+func TestLibrarySessionID(t *testing.T) {
+	if LibrarySessionID("session-1") != "claw-code-go:session-1" || LibrarySessionID("") != "" {
+		t.Error("library session IDs")
 	}
 }

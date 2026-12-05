@@ -16,7 +16,7 @@ import (
 func TestCard_hitsNameWhatIsOnTheCard(t *testing.T) {
 	sessions := []SessionHit{{Session: "claude-code:abc", Index: 7, At: "2026-11-26T13:39:21Z", Who: "operator", Text: "more minimal."}}
 	lib := &fakeLibrary{code: someCode, sessions: sessions}
-	res := recaller(lib.server(t).URL).Card(context.Background(), "q")
+	res := recaller(lib.server(t).URL).Card(context.Background(), "q", "")
 	want := []Hit{
 		{ID: "code:gordi/internal/runtime/compactbase.go:60", Score: .81},
 		{ID: "code:gordi/internal/runtime/compactbase.go:12", Score: .8},
@@ -37,14 +37,14 @@ func TestCard_hitsLeaveOutWhatTheBudgetCut(t *testing.T) {
 	lib := &fakeLibrary{code: someCode, sessions: someSessions}
 	r := recaller(lib.server(t).URL)
 	r.BudgetChars = 260 // room for the heading and the first code hit only
-	res := r.Card(context.Background(), "q")
+	res := r.Card(context.Background(), "q", "")
 	if res.CodeHits != 1 || res.SessionHits != 0 || len(res.Hits) != 1 || res.Hits[0].ID != "code:gordi/internal/runtime/compactbase.go:60" {
 		t.Errorf("counts %d/%d, hits %+v; want only the first code hit", res.CodeHits, res.SessionHits, res.Hits)
 	}
 }
 
 func TestCard_noCardNoHits(t *testing.T) {
-	res := recaller((&fakeLibrary{}).server(t).URL).Card(context.Background(), "q")
+	res := recaller((&fakeLibrary{}).server(t).URL).Card(context.Background(), "q", "")
 	if res.Text != "" || res.Hits != nil {
 		t.Errorf("empty library: text %q, hits %+v", res.Text, res.Hits)
 	}
@@ -53,7 +53,7 @@ func TestCard_noCardNoHits(t *testing.T) {
 func TestAppend(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", LedgerName)
 	at := time.Date(2026, 12, 5, 10, 0, 0, 0, time.FixedZone("x", 3600))
-	res := Result{Text: strings.Repeat("x", 120), Hits: []Hit{{ID: "code:a/b.go:3", Score: .5}}, Elapsed: 42 * time.Millisecond}
+	res := Result{Query: "the reply's end\n\nwhy?", Text: strings.Repeat("x", 120), Hits: []Hit{{ID: "code:a/b.go:3", Score: .5}}, Elapsed: 42 * time.Millisecond}
 	if err := Append(path, EntryOf(at, "s1", "gordi", "why?", res)); err != nil {
 		t.Fatal(err)
 	}
@@ -73,15 +73,15 @@ func TestAppend(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[0]), &e); err != nil {
 		t.Fatal(err)
 	}
-	if !e.At.Equal(at) || e.At.Location() != time.UTC || e.Session != "s1" || e.Repo != "gordi" || e.Query != "why?" ||
+	if !e.At.Equal(at) || e.At.Location() != time.UTC || e.Session != "s1" || e.Repo != "gordi" || e.Message != "why?" || e.Query != "the reply's end\n\nwhy?" ||
 		e.Chars != 120 || e.MS != 42 || e.Failed || len(e.Hits) != 1 || e.Hits[0].ID != "code:a/b.go:3" {
 		t.Errorf("entry %+v", e)
 	}
 	if strings.Contains(lines[0], "xxxx") {
 		t.Errorf("the ledger holds the card's text, not only its hits: %s", lines[0])
 	}
-	if !strings.Contains(lines[1], `"failed":true`) {
-		t.Errorf("a failed lookup should say so: %s", lines[1])
+	if !strings.Contains(lines[1], `"failed":true`) || strings.Contains(lines[1], `"query"`) {
+		t.Errorf("a failed lookup should say so, and one with nothing to look up has no query: %s", lines[1])
 	}
 }
 
@@ -96,12 +96,12 @@ func TestAppend_nowhere(t *testing.T) {
 func TestCard_untilHoldsSessionSearchToBefore(t *testing.T) {
 	lib := &fakeLibrary{sessions: someSessions}
 	r := recaller(lib.server(t).URL)
-	r.Card(context.Background(), "q")
+	r.Card(context.Background(), "q", "")
 	if _, ok := lib.bodies["/sessions/search"]["until"]; ok {
 		t.Errorf("a live turn sent until: %v", lib.bodies["/sessions/search"])
 	}
 	r.Until = time.Date(2026, 11, 28, 14, 54, 0, 0, time.FixedZone("x", -7*3600))
-	r.Card(context.Background(), "q")
+	r.Card(context.Background(), "q", "")
 	if got := lib.bodies["/sessions/search"]["until"]; got != "2026-11-28T21:54:00Z" {
 		t.Errorf("until %v, want 2026-11-28T21:54:00Z", got)
 	}

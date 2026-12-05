@@ -1,0 +1,120 @@
+package recall
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+const offer = "The ticket is ready. I can build the compaction trigger in gordi next, if you want."
+
+func TestQuery(t *testing.T) {
+	for _, c := range []struct {
+		name, message, prev string
+		ok                  bool
+		want                string // "" with ok: the message alone; "PREV": the end of prev alone; "BOTH": prev's end, then the message
+	}{
+		{"an acknowledgement", "merged", offer, false, ""},
+		{"emoji only", "🤝", offer, false, ""},
+		{"two emoji", "🚀 ; 🏁", offer, false, ""},
+		{"a greeting", "good morning, grodi", "", false, ""},
+		{"thanks", "thank you!", offer, false, ""},
+		{"a go-ahead searches what it agrees to", "Yes, please.", offer, true, "PREV"},
+		{"let's do it", "let's do it.", offer, true, "PREV"},
+		{"a go-ahead with nothing before it", "yes, please", "", false, ""},
+		{"a short message takes the reply before it", "go ahead, start step 2", offer, true, "BOTH"},
+		{"issue numbers are content", "build 1316 and 1317 together", offer, true, ""},
+		{"a short message at the start of a session", "and the threshold?", "", true, ""},
+		{"a message that says what it's about", "why does compaction keep a quarter of the context window?", offer, true, ""},
+		{"a path is one word", "look at internal/recall/query.go and web_fetch", offer, true, "BOTH"},
+	} {
+		q, ok := Query(c.message, c.prev)
+		if ok != c.ok {
+			t.Errorf("%s: Query(%q) ok %v, want %v", c.name, c.message, ok, c.ok)
+			continue
+		}
+		var want string
+		switch {
+		case !ok:
+			want = ""
+		case c.want == "PREV":
+			want = c.prev
+		case c.want == "BOTH":
+			want = c.prev + "\n\n" + c.message
+		default:
+			want = c.message
+		}
+		if q != want {
+			t.Errorf("%s: Query(%q) = %q, want %q", c.name, c.message, q, want)
+		}
+	}
+}
+
+func TestContentWords(t *testing.T) {
+	got := strings.Join(contentWords("Let's add multi-GPU splitting to our goinfer fork (#1195), please!"), " ")
+	if got != "add multi-gpu splitting goinfer fork #1195" {
+		t.Errorf("content words %q", got)
+	}
+}
+
+func TestTail(t *testing.T) {
+	long := strings.Repeat("word ", 200) + "the end."
+	got := tail(long, 40)
+	if len(got) > 40 || !strings.HasSuffix(got, "the end.") || strings.HasPrefix(got, " ") || strings.HasPrefix(got, "ord") {
+		t.Errorf("tail %q: want at most 40 bytes, starting at a word, ending with the end", got)
+	}
+	if tail("short", 40) != "short" {
+		t.Error("a short reply is taken whole")
+	}
+	if g := tail(strings.Repeat("é", 100), 41); !strings.HasPrefix(g, "é") {
+		t.Errorf("tail split a character: %q", g)
+	}
+}
+
+// TestCard_nothingToLookUpAsksNothing: an acknowledgement costs no lookup and gets no card.
+func TestCard_nothingToLookUpAsksNothing(t *testing.T) {
+	lib := &fakeLibrary{code: someCode, sessions: someSessions}
+	res := recaller(lib.server(t).URL).Card(context.Background(), "merged 🤝", offer)
+	if res.Text != "" || res.Query != "" || len(lib.bodies) != 0 {
+		t.Errorf("card %q, query %q, requests %v; want nothing at all", res.Text, res.Query, lib.bodies)
+	}
+}
+
+// TestCard_aShortMessageIsSearchedWithTheReplyBefore: "go ahead, start step 2" means what the reply
+// offered; both searches get the reply's end with the message.
+func TestCard_aShortMessageIsSearchedWithTheReplyBefore(t *testing.T) {
+	lib := &fakeLibrary{code: someCode, sessions: someSessions}
+	res := recaller(lib.server(t).URL).Card(context.Background(), "go ahead, start step 2", offer)
+	want := offer + "\n\ngo ahead, start step 2"
+	if res.Query != want || lib.bodies["/search"]["query"] != want || lib.bodies["/sessions/search"]["query"] != want {
+		t.Errorf("query %q; bodies %v", res.Query, lib.bodies)
+	}
+}
+
+// TestCard_leavesTheSessionBeingHadOut: the session in progress is in the history already, so its
+// messages never come back, and enough are asked for to fill the card without them.
+func TestCard_leavesTheSessionBeingHadOut(t *testing.T) {
+	sessions := []SessionHit{
+		{Session: "claw-code-go:now", Index: 9, At: "2026-12-05T10:00:00Z", Who: "operator", Text: "what I just said"},
+		{Session: "claw-code-go:then", Index: 2, At: "2026-11-05T10:00:00Z", Who: "operator", Text: "what I said last month"},
+		{Session: "claw-code-go:now", Index: 8, At: "2026-12-05T09:59:00Z", Who: "assistant", Text: "what it just said"},
+	}
+	lib := &fakeLibrary{sessions: sessions}
+	r := recaller(lib.server(t).URL)
+	r.Exclude = "claw-code-go:now"
+	res := r.Card(context.Background(), "what did we decide about compaction?", "")
+	if lib.bodies["/sessions/search"]["limit"] != float64(DefaultSessionHits*sessionAsk) {
+		t.Errorf("asked for %v session hits, want %d", lib.bodies["/sessions/search"]["limit"], DefaultSessionHits*sessionAsk)
+	}
+	if res.SessionHits != 1 || strings.Contains(res.Text, "just said") || !strings.Contains(res.Text, "last month") {
+		t.Errorf("card %q", res.Text)
+	}
+}
+
+func TestOthers_keepsAtMostSessionHits(t *testing.T) {
+	r := &Recaller{SessionHits: 2, Exclude: "x"}
+	got := r.others([]SessionHit{{Session: "a"}, {Session: "x"}, {Session: "b"}, {Session: "c"}})
+	if len(got) != 2 || got[0].Session != "a" || got[1].Session != "b" {
+		t.Errorf("others %+v", got)
+	}
+}

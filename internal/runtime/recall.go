@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/paths"
@@ -11,8 +12,9 @@ import (
 )
 
 // recall.go: the recall part of the cue card (#32). With recall on, each message you send is
-// first looked up in the library - code in this repository, what was said in past sessions - and
-// the hits go ahead of it, after the per-turn context. They sit at the end of the prompt, so the
+// first looked up in the library - code in the repositories it indexes, what was said in other
+// sessions - and the hits go ahead of it, after the per-turn context. A short message is looked
+// up with the end of the reply it answers; one with nothing to look up gets no card. They sit at the end of the prompt, so the
 // cached prefix (system prompt, history) is unchanged: only the card and the message are new.
 // Off, nothing is asked and nothing is added.
 
@@ -46,13 +48,47 @@ func (loop *ConversationLoop) prepareRecall(ctx context.Context, userText string
 	if loop.Recall == nil {
 		return
 	}
-	loop.recalled = loop.Recall.Card(ctx, userText)
 	session := ""
 	if loop.Session != nil {
 		session = loop.Session.ID
+		loop.Recall.Exclude = LibrarySessionID(session) // this session is in the history already
 	}
+	loop.recalled = loop.Recall.Card(ctx, userText, loop.lastReplyText())
 	_ = recall.Append(loop.RecallLedger, recall.EntryOf(time.Now(), session, loop.Recall.Repo, userText, loop.recalled)) // a ledger that can't be written never holds a turn up
 	loop.lastRecall = recallStats{loop.recalled.CodeHits, loop.recalled.SessionHits, len(loop.recalled.Text) / charsPerToken, loop.recalled.Elapsed, loop.recalled.Err}
+}
+
+// LibrarySessionID is how the library names a Gordi session once it's synced: "claw-code-go:" and
+// the session's ID, the name Gordi's sessions were first synced under.
+func LibrarySessionID(id string) string {
+	if id == "" {
+		return ""
+	}
+	return "claw-code-go:" + id
+}
+
+// lastReplyText is the text of the model's last reply, what the next message answers; empty at
+// the start of a session.
+func (loop *ConversationLoop) lastReplyText() string {
+	if loop.Session == nil {
+		return ""
+	}
+	for i := len(loop.Session.Messages) - 1; i >= 0; i-- {
+		m := loop.Session.Messages[i]
+		if m.Role != "assistant" {
+			continue
+		}
+		var texts []string
+		for _, b := range m.Content {
+			if b.Type == "text" && strings.TrimSpace(b.Text) != "" {
+				texts = append(texts, b.Text)
+			}
+		}
+		if len(texts) > 0 {
+			return strings.Join(texts, "\n")
+		}
+	}
+	return ""
 }
 
 // recallStats is the last lookup's accounting, for the cue card and gordi_card.

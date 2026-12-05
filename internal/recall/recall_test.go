@@ -78,7 +78,7 @@ var someSessions = []SessionHit{
 
 func TestCard_rendersCodeThenSessions(t *testing.T) {
 	lib := &fakeLibrary{code: someCode, sessions: someSessions}
-	res := recaller(lib.server(t).URL).Card(context.Background(), "why does compaction keep a quarter?")
+	res := recaller(lib.server(t).URL).Card(context.Background(), "why does compaction keep a quarter?", "")
 	if res.Err != nil {
 		t.Fatal(res.Err)
 	}
@@ -86,7 +86,7 @@ func TestCard_rendersCodeThenSessions(t *testing.T) {
 
 The library's hits for this message.
 
-## Code in gordi
+## Code
 
 - gordi/internal/runtime/compactbase.go:60 compactionThreshold
   // compactionThreshold is the input size, in tokens, at which compaction starts
@@ -107,7 +107,7 @@ The library's hits for this message.
 func TestCard_aRepeatedMessageShowsOnce(t *testing.T) {
 	twice := append(append([]SessionHit{}, someSessions...), SessionHit{Session: "s2", At: "2026-11-27T00:00:00Z", Who: "operator", Text: "more minimal."})
 	lib := &fakeLibrary{sessions: twice}
-	res := recaller(lib.server(t).URL).Card(context.Background(), "q")
+	res := recaller(lib.server(t).URL).Card(context.Background(), "q", "")
 	if res.SessionHits != 1 || strings.Count(res.Text, "more minimal.") != 1 {
 		t.Errorf("a message the library holds twice shows %d times: %q", strings.Count(res.Text, "more minimal."), res.Text)
 	}
@@ -115,9 +115,9 @@ func TestCard_aRepeatedMessageShowsOnce(t *testing.T) {
 
 func TestCard_asksTheLibraryForTheMessage(t *testing.T) {
 	lib := &fakeLibrary{code: someCode, sessions: someSessions}
-	recaller(lib.server(t).URL).Card(context.Background(), "  why does compaction keep a quarter?  ")
+	recaller(lib.server(t).URL).Card(context.Background(), "  why does compaction keep a quarter?  ", "")
 	code, sess := lib.bodies["/search"], lib.bodies["/sessions/search"]
-	if code["query"] != "why does compaction keep a quarter?" || code["in"] != "code" || code["repo"] != "gordi" || code["limit"] != float64(DefaultCodeHits) {
+	if _, held := code["repo"]; held || code["query"] != "why does compaction keep a quarter?" || code["in"] != "code" || code["limit"] != float64(DefaultCodeHits) {
 		t.Errorf("code search body %v", code)
 	}
 	if sess["query"] != "why does compaction keep a quarter?" || sess["limit"] != float64(DefaultSessionHits) {
@@ -132,23 +132,22 @@ func TestCard_asksTheLibraryForTheMessage(t *testing.T) {
 
 func TestCard_longMessagesAreCutForTheQuery(t *testing.T) {
 	lib := &fakeLibrary{code: someCode}
-	recaller(lib.server(t).URL).Card(context.Background(), strings.Repeat("é", 1000))
+	recaller(lib.server(t).URL).Card(context.Background(), strings.Repeat("é", 1000), "")
 	q, _ := lib.bodies["/search"]["query"].(string)
 	if len(q) > maxQueryChars || !strings.HasPrefix(q, "éé") || strings.ContainsRune(q, '�') {
 		t.Errorf("query of %d bytes, want at most %d, cut on a rune boundary", len(q), maxQueryChars)
 	}
 }
 
-func TestCard_outsideARepositoryOnlySessions(t *testing.T) {
+// TestCard_codeFromEveryRepository: code search isn't held to the repository the work is in -
+// most of what a turn needs is in another one (#1623) - and outside a repository it still runs.
+func TestCard_codeFromEveryRepository(t *testing.T) {
 	lib := &fakeLibrary{code: someCode, sessions: someSessions}
 	r := recaller(lib.server(t).URL)
 	r.Repo = ""
-	res := r.Card(context.Background(), "anything")
-	if _, asked := lib.bodies["/search"]; asked {
-		t.Error("searched code with no repository to hold it to")
-	}
-	if res.CodeHits != 0 || res.SessionHits != 1 || strings.Contains(res.Text, "## Code") {
-		t.Errorf("card %q", res.Text)
+	res := r.Card(context.Background(), "anything", "")
+	if _, held := lib.bodies["/search"]["repo"]; held || res.CodeHits != 2 || !strings.Contains(res.Text, "## Code\n") {
+		t.Errorf("body %v, card %q", lib.bodies["/search"], res.Text)
 	}
 }
 
@@ -160,7 +159,7 @@ func TestCard_staysInsideItsBudget(t *testing.T) {
 	lib := &fakeLibrary{code: many, sessions: someSessions}
 	r := recaller(lib.server(t).URL)
 	r.CodeHits = 20
-	res := r.Card(context.Background(), "q")
+	res := r.Card(context.Background(), "q", "")
 	if len(res.Text) > r.BudgetChars {
 		t.Errorf("card of %d chars over a budget of %d", len(res.Text), r.BudgetChars)
 	}
@@ -176,7 +175,7 @@ func TestCard_staysInsideItsBudget(t *testing.T) {
 
 func TestCard_failuresAreAnEmptyCard(t *testing.T) {
 	down := &fakeLibrary{status: http.StatusBadGateway}
-	if res := recaller(down.server(t).URL).Card(context.Background(), "q"); res.Text != "" || res.Err == nil {
+	if res := recaller(down.server(t).URL).Card(context.Background(), "q", ""); res.Text != "" || res.Err == nil {
 		t.Errorf("library down: text %q, err %v; want empty text and the error", res.Text, res.Err)
 	}
 
@@ -184,18 +183,18 @@ func TestCard_failuresAreAnEmptyCard(t *testing.T) {
 	r := recaller(slow.server(t).URL)
 	r.Timeout = 100 * time.Millisecond
 	start := time.Now()
-	res := r.Card(context.Background(), "q")
+	res := r.Card(context.Background(), "q", "")
 	if res.Text != "" || res.Err == nil || time.Since(start) > time.Second {
 		t.Errorf("slow library: text %q, err %v after %v; want empty, an error, and no wait past the timeout", res.Text, res.Err, time.Since(start))
 	}
 
 	nobody := recaller("http://127.0.0.1:1")
-	if res := nobody.Card(context.Background(), "q"); res.Text != "" || res.Err == nil {
+	if res := nobody.Card(context.Background(), "q", ""); res.Text != "" || res.Err == nil {
 		t.Errorf("nothing listening: %q, %v", res.Text, res.Err)
 	}
 
 	empty := &fakeLibrary{}
-	if res := recaller(empty.server(t).URL).Card(context.Background(), "q"); res.Text != "" || res.Err != nil {
+	if res := recaller(empty.server(t).URL).Card(context.Background(), "q", ""); res.Text != "" || res.Err != nil {
 		t.Errorf("no hits: text %q, err %v; want both empty", res.Text, res.Err)
 	}
 }
@@ -209,7 +208,7 @@ func TestCard_onePartFailingKeepsTheOther(t *testing.T) {
 	mux.Handle("/sessions/search", srv.Config.Handler)
 	part := httptest.NewServer(mux)
 	t.Cleanup(part.Close)
-	res := recaller(part.URL).Card(context.Background(), "q")
+	res := recaller(part.URL).Card(context.Background(), "q", "")
 	if res.Err == nil || res.SessionHits != 1 || !strings.Contains(res.Text, "more minimal.") {
 		t.Errorf("code search failing: text %q, err %v; want the sessions kept and the error reported", res.Text, res.Err)
 	}
@@ -220,9 +219,9 @@ func TestCard_nothingToAsk(t *testing.T) {
 	srv := lib.server(t)
 	var nilR *Recaller
 	for name, res := range map[string]Result{
-		"nil recaller":   nilR.Card(context.Background(), "q"),
-		"empty message":  recaller(srv.URL).Card(context.Background(), "   "),
-		"no library URL": recaller("").Card(context.Background(), "q"),
+		"nil recaller":   nilR.Card(context.Background(), "q", ""),
+		"empty message":  recaller(srv.URL).Card(context.Background(), "   ", ""),
+		"no library URL": recaller("").Card(context.Background(), "q", ""),
 	} {
 		if res.Text != "" || res.Err != nil {
 			t.Errorf("%s: %q, %v", name, res.Text, res.Err)
