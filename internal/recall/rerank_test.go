@@ -1,0 +1,165 @@
+package recall
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// rerankLibrary answers a search's channels with fixed candidates and /rerank from score, by the
+// passage's text; status, when set, is /rerank's answer instead.
+type rerankLibrary struct {
+	mu       sync.Mutex
+	passages []string
+	limits   map[string]any
+	status   int
+	score    func(passage string) float64
+}
+
+func (l *rerankLibrary) server(t *testing.T) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.limits == nil {
+			l.limits = map[string]any{}
+		}
+		switch {
+		case r.URL.Path == "/rerank":
+			if l.status != 0 {
+				http.Error(w, "down", l.status)
+				return
+			}
+			var scores []float64
+			for _, p := range body["passages"].([]any) {
+				l.passages = append(l.passages, p.(string))
+				scores = append(scores, l.score(p.(string)))
+			}
+			json.NewEncoder(w).Encode(map[string]any{"scores": scores})
+		case r.URL.Path == "/search" && body["in"] == "code":
+			l.limits["code"] = body["limit"]
+			json.NewEncoder(w).Encode([]CodeHit{
+				{BookID: "a/run.go", Line: 1, Name: "Draft", Text: "a draft past its steps is held", Score: .6},
+				{BookID: "a/other.go", Line: 2, Name: "Other", Text: "unrelated", Score: .9},
+			})
+		case r.URL.Path == "/search" && body["in"] == "docs":
+			json.NewEncoder(w).Encode([]CodeHit{{BookID: "a/README.md", Line: 3, Name: "Drafts", Text: "how a draft is held", Score: .5}})
+		case r.URL.Path == "/search" && body["in"] == "all":
+			json.NewEncoder(w).Encode([]ShelfHit{
+				{BookID: "a-book", Index: 4, Text: "short", Score: .5, Kind: "book", Match: "meaning"},
+				{BookID: "b-book", Index: 5, Text: "nothing to do with it", Score: .9, Kind: "book", Match: "exact"},
+			})
+		case r.URL.Path == "/sessions/search":
+			l.limits["sessions"] = body["limit"]
+			json.NewEncoder(w).Encode([]SessionHit{{Session: "s", Index: 1, Who: "operator", Text: "where is the draft held?"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func relevantIfDraft(p string) float64 {
+	if strings.Contains(p, "draft") {
+		return 0.95
+	}
+	return 0.02
+}
+
+// TestSearch_reranked: a search asks for twice the candidates, the reranker reads each with the
+// query, and only those it scores at the floor stay - whatever their similarity scores said.
+func TestSearch_reranked(t *testing.T) {
+	lib := &rerankLibrary{score: relevantIfDraft}
+	r := recaller(lib.server(t).URL)
+	res := r.Search(context.Background(), "where is the draft held")
+	if !res.Reranked || res.Err != nil {
+		t.Fatalf("reranked %v, err %v", res.Reranked, res.Err)
+	}
+	if lib.limits["code"] != float64(DefaultCodeHits*rerankAsk) {
+		t.Errorf("asked for %v code hits, want %d", lib.limits["code"], DefaultCodeHits*rerankAsk)
+	}
+	if len(lib.passages) != 6 || !strings.HasPrefix(lib.passages[0], "a/run.go Draft\n") {
+		t.Errorf("passages %q", lib.passages)
+	}
+	if res.CodeHits != 1 || res.SessionHits != 1 || res.DocHits != 1 || res.ShelfHits != 0 {
+		t.Errorf("kept code %d, sessions %d, docs %d, shelf %d\n%s", res.CodeHits, res.SessionHits, res.DocHits, res.ShelfHits, res.Text)
+	}
+	if strings.Contains(res.Text, "unrelated") || strings.Contains(res.Text, "b-book") || !strings.Contains(res.Text, "a/run.go") {
+		t.Errorf("card:\n%s", res.Text)
+	}
+}
+
+// TestSearch_rerankerDown: a reranker that fails leaves the score rules in charge, and the search
+// still answers, with no error for it.
+func TestSearch_rerankerDown(t *testing.T) {
+	lib := &rerankLibrary{status: http.StatusBadGateway}
+	r := recaller(lib.server(t).URL)
+	res := r.Search(context.Background(), "where is the draft held")
+	if res.Reranked || res.Err != nil {
+		t.Fatalf("reranked %v, err %v", res.Reranked, res.Err)
+	}
+	// The score rules: the exact book stays, the short meaning-only one doesn't; the doc under 0.7 doesn't.
+	if res.CodeHits != 2 || res.ShelfHits != 1 || res.DocHits != 0 || !strings.Contains(res.Text, "b-book") {
+		t.Errorf("code %d, shelf %d, docs %d\n%s", res.CodeHits, res.ShelfHits, res.DocHits, res.Text)
+	}
+}
+
+// TestCard_notReranked: the automatic card is left as it was: no reranker, the usual counts.
+func TestCard_notReranked(t *testing.T) {
+	lib := &rerankLibrary{score: relevantIfDraft}
+	r := recaller(lib.server(t).URL)
+	res := r.Card(context.Background(), "where is the draft held after too many steps?", "")
+	if res.Reranked || len(lib.passages) != 0 || lib.limits["code"] != float64(DefaultCodeHits) {
+		t.Errorf("reranked %v, %d passages, code limit %v", res.Reranked, len(lib.passages), lib.limits["code"])
+	}
+}
+
+// TestSearch_rerankOff: a zero floor is the score rules.
+func TestSearch_rerankOff(t *testing.T) {
+	lib := &rerankLibrary{score: relevantIfDraft}
+	r := recaller(lib.server(t).URL)
+	r.RerankFloor = 0
+	if res := r.Search(context.Background(), "where is the draft held"); res.Reranked || len(lib.passages) != 0 {
+		t.Errorf("reranked %v with the floor at 0", res.Reranked)
+	}
+}
+
+// TestSearch_rerankTimeout: a reranker slower than RerankTimeout falls back.
+func TestSearch_rerankTimeout(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/rerank" {
+			select {
+			case <-time.After(2 * time.Second):
+			case <-r.Context().Done():
+			}
+			return
+		}
+		w.Write([]byte(`[{"BookID":"x/y.go","Text":"something","Session":"s"}]`)) // a candidate in each channel
+	}))
+	defer slow.Close()
+	r := recaller(slow.URL)
+	r.RerankTimeout = 50 * time.Millisecond
+	start := time.Now()
+	res := r.Search(context.Background(), "anything")
+	if res.Reranked || time.Since(start) > time.Second {
+		t.Errorf("reranked %v after %v", res.Reranked, time.Since(start))
+	}
+}
+
+func TestClip(t *testing.T) {
+	s := strings.Repeat("é", rerankChars) // two bytes a rune
+	c := clip(s)
+	if len(c) > rerankChars || !strings.HasPrefix(s, c) || strings.ToValidUTF8(c, "?") != c {
+		t.Errorf("clip: %d bytes", len(c))
+	}
+	if clip("  short ") != "short" {
+		t.Error("clip trims")
+	}
+}
