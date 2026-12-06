@@ -86,6 +86,8 @@ func (m Model) onSearchDone(msg searchDoneMsg) (tea.Model, tea.Cmd) {
 		m.viewBuf += renderBlock(toolFailedStyle, "  ✗ the search failed: "+msg.res.Err.Error())
 	case msg.res.Text == "":
 		m.viewBuf += renderBlock(statusStyle, "  Nothing found.")
+	case !msg.res.View.Empty():
+		m.viewBuf += renderSearchView(msg.res.View) + "\n" + renderBlock(statusStyle, "  These go with your next > message, each snippet whole.")
 	default:
 		m.viewBuf += m.md.mark(msg.res.Text) + "\n" + renderBlock(statusStyle, "  These go with your next > message.")
 	}
