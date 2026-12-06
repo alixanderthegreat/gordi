@@ -72,7 +72,7 @@ func TestSubmitAndTurn(t *testing.T) {
 	os.WriteFile(small, []byte("\x89PNG small"), 0o644)
 	big := filepath.Join(dir, "huge.png")
 	os.WriteFile(big, make([]byte, 9<<20), 0o644)
-	m.textarea.SetValue("look at " + small + " and " + big)
+	m.textarea.SetValue("> look at " + small + " and " + big)
 	mm, c := m.handleSubmit()
 	m = mm.(Model)
 	v := plain(m.viewBuf)
@@ -121,7 +121,7 @@ func TestViews(t *testing.T) {
 		t.Skip("panel always shown at this size")
 	}
 	v := plain(m.View())
-	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=send  Alt+Enter=newline  Ctrl+F=search  Shift+Tab=mode  ?=help", "Session: ", "> "} {
+	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=search  >=chat  !=shell  /=command  Alt+Enter=newline", "Session: ", "? "} {
 		if !strings.Contains(v, w) {
 			t.Errorf("chat view lacks %q", w)
 		}
@@ -153,8 +153,8 @@ func TestViews(t *testing.T) {
 
 	m.state = stateInput
 	h := m.height
-	if got := m.viewportHeight(); got != h-9 { // the search box and its rule take two rows
-		t.Errorf("viewport height %d, want %d", got, h-9)
+	if got := m.viewportHeight(); got != h-7 {
+		t.Errorf("viewport height %d, want %d", got, h-7)
 	}
 	m.height = 3
 	if m.viewportHeight() != 1 {
@@ -164,10 +164,10 @@ func TestViews(t *testing.T) {
 	m.textarea.SetValue("line one\nline two")
 	m = m.fitInput()
 	area := plain(m.renderInputArea())
-	if !strings.HasPrefix(area, "> ") || !strings.Contains(area, "line one") || !strings.Contains(area, "line two") || strings.Count(area, "\n") != 1 {
+	if !strings.HasPrefix(area, "? ") || !strings.Contains(area, "line one") || !strings.Contains(area, "line two") || strings.Count(area, "\n") != 1 {
 		t.Errorf("input area %q", area)
 	}
-	for value, want := range map[string]string{"!ls -la": "❗", "  !git status": "❗", "say !hi": "> ", "/help": "> "} {
+	for value, want := range map[string]string{"!ls -la": "❗", "  !git status": "❗", "say !hi": "? ", "> say !hi": "> ", "/help": "/ "} {
 		m.textarea.SetValue(value)
 		if area := plain(m.renderInputArea()); !strings.HasPrefix(area, want) {
 			t.Errorf("input %q: prompt %q, want it to start %q", value, area, want)

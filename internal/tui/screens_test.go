@@ -351,25 +351,16 @@ func TestHelpFitsTheScreen(t *testing.T) {
 	}
 }
 
-// TestQuestionMarkOpensHelp: ? on an empty input opens help, and is an ordinary character in a
-// message or mid-turn.
-func TestQuestionMarkOpensHelp(t *testing.T) {
+// TestQuestionMarkIsASearch: "?" is the search mark (search.go), so on an empty input it's typed
+// like any character rather than opening help; /help opens help.
+func TestQuestionMarkIsASearch(t *testing.T) {
 	m := readyModel(t)
 	mm, _ := m.handleKey(runeKey("?"))
-	if mm.(Model).state != stateHelp {
-		t.Fatalf("? on an empty input: state %v", mm.(Model).state)
+	if mm.(Model).state != stateInput || mm.(Model).textarea.Value() != "?" {
+		t.Fatalf("? on an empty input: state %v, input %q", mm.(Model).state, mm.(Model).textarea.Value())
 	}
-	if mm, _ = mm.(Model).handleKey(runeKey("?")); mm.(Model).state != stateInput {
-		t.Errorf("? didn't close help")
-	}
-	m.textarea.SetValue("why")
-	mm, _ = m.handleKey(runeKey("?"))
-	if mm.(Model).state != stateInput || mm.(Model).textarea.Value() != "why?" {
-		t.Errorf("? in a message: state %v, input %q", mm.(Model).state, mm.(Model).textarea.Value())
-	}
-	m.textarea.SetValue("")
-	m.state = stateBusy
-	if mm, _ = m.handleKey(runeKey("?")); mm.(Model).state == stateHelp {
-		t.Errorf("? mid-turn opened help")
+	m.textarea.SetValue("/help")
+	if mm, _ = m.handleSubmit(); mm.(Model).state != stateHelp {
+		t.Errorf("/help: state %v", mm.(Model).state)
 	}
 }

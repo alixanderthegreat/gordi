@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -54,6 +55,47 @@ func (loop *ConversationLoop) SuggestNext(ctx context.Context, messages []api.Me
 	text, cut, err := collectSuggestion(ch)
 	if err != nil || cut {
 		return "", err // a suggestion cut off by the token limit is never shown half-written
+	}
+	return cleanSuggestion(text), nil
+}
+
+// briefAsk is the side request after a search (greatproject #1625): the loop's third step, the
+// brief. The person searched and saw the hits; the model drafts what they would most likely send it
+// about them, which shows as ghost text after "> " for them to take, edit or ignore.
+const briefAsk = "[Not from the user: a side request from the interface.] " +
+	"The user just searched their library for %q and saw these results:\n\n%s\n\n" +
+	"Write the message the user would most likely send the assistant next, about these results, as " +
+	"the user would type it: one line of at most 20 words, in the user's voice. Don't answer it. " +
+	"No quotes, no explanation. If you can't tell, write nothing. Don't call a tool."
+
+// SuggestBrief drafts the message a search's results suggest sending, or "" when there's none: like
+// SuggestNext, on top of the conversation and read-only on the cache, with the results in the ask.
+// messages is a copy; it may be empty, at the start of a session.
+func (loop *ConversationLoop) SuggestBrief(ctx context.Context, messages []api.Message, query, results string) (string, error) {
+	if strings.TrimSpace(results) == "" {
+		return "", nil
+	}
+	ask := api.Message{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: fmt.Sprintf(briefAsk, query, results)}}}
+	if n := len(messages); n > 0 && messages[n-1].Role == "user" {
+		return "", nil // a turn is mid-way: its own reply comes first
+	}
+	req := api.CreateMessageRequest{
+		Model:     loop.Config.Model,
+		MaxTokens: suggestMaxTokens,
+		System:    loop.systemPrompt(),
+		Messages:  append(append([]api.Message(nil), messages...), ask),
+		Tools:     loop.allTools(),
+		Stream:    true,
+
+		CacheReadOnly: true,
+	}
+	ch, err := loop.Client.StreamResponse(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	text, cut, err := collectSuggestion(ch)
+	if err != nil || cut {
+		return "", err
 	}
 	return cleanSuggestion(text), nil
 }

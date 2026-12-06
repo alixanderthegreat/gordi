@@ -19,7 +19,7 @@ import (
 // ghost text in the empty input, and Tab takes it into the box to edit or send. It never sends
 // itself. Each one is logged with what the user then sent, so whether they help is measured.
 
-const inputPlaceholder = "Type a message or /help..."
+const inputPlaceholder = "Search, or > to chat · ! shell · / commands"
 
 type nextSuggestion struct {
 	gen   int    // which turn's suggestion is wanted: a late answer for an older turn is dropped
@@ -62,7 +62,7 @@ func (m Model) showSuggestion(msg suggestionMsg) Model {
 		return m
 	}
 	m.suggest.text, m.suggest.probe = msg.text, probe
-	m.textarea.Placeholder = msg.text + "   ⇥ Tab"
+	m.textarea.Placeholder = chatMark + " " + msg.text + "   ⇥ Tab" // a suggestion is for the model
 	if probe {
 		m.textarea.Placeholder += "  (outward: held, shown to keep learning)"
 	}
@@ -71,7 +71,7 @@ func (m Model) showSuggestion(msg suggestionMsg) Model {
 
 // takeSuggestion is Tab on an empty input with a suggestion showing: it goes into the box.
 func (m Model) takeSuggestion() Model {
-	m.textarea.SetValue(m.suggest.text)
+	m.textarea.SetValue(chatMark + " " + m.suggest.text)
 	m.textarea.CursorEnd()
 	m.suggest.taken = true
 	m.textarea.Placeholder = inputPlaceholder

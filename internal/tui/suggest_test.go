@@ -72,7 +72,7 @@ func TestSuggestionShownAndTaken(t *testing.T) {
 	}
 	mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
 	m = mm.(Model)
-	if m.textarea.Value() != "run the tests again" || !m.suggest.taken {
+	if m.textarea.Value() != "> run the tests again" || !m.suggest.taken {
 		t.Fatalf("Tab: value %q, taken %v", m.textarea.Value(), m.suggest.taken)
 	}
 	m = m.endSuggestion("run the tests again")

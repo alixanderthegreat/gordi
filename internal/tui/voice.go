@@ -112,6 +112,8 @@ func (m Model) handleVoiceMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			draft := strings.TrimRight(m.textarea.Value(), " ")
 			if draft != "" {
 				draft += " "
+			} else {
+				draft = chatMark + " " // speech is for the model, not a search
 			}
 			m.textarea.SetValue(draft + msg.text)
 			m.textarea.CursorEnd()
