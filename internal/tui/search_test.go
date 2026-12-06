@@ -3,8 +3,11 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -39,6 +42,7 @@ func TestRoute(t *testing.T) {
 		{">why", "chat", "why"},
 		{"!ls -la", "shell", "ls -la"},
 		{"/help", "command", "/help"},
+		{"+ we keep the library global", "tell", "we keep the library global"},
 		{"what's 2 > 1?", "search", "what's 2 > 1?"}, // only the first character routes
 	} {
 		if k, r := route(c.in); k != c.kind || r != c.rest {
@@ -50,7 +54,7 @@ func TestRoute(t *testing.T) {
 // TestPromptSaysWhereEnterSends: one box, and its prompt says what Enter does with what's in it.
 func TestPromptSaysWhereEnterSends(t *testing.T) {
 	m := readyModel(t)
-	for value, want := range map[string]string{"": "? ", "why": "? ", "> why": "> ", "!ls": "❗", "/help": "/ "} {
+	for value, want := range map[string]string{"": "? ", "why": "? ", "> why": "> ", "!ls": "❗", "/help": "/ ", "+ a note": "+ "} {
 		m.textarea.SetValue(value)
 		if got := plain(m.renderInputArea()); !strings.HasPrefix(got, want) {
 			t.Errorf("prompt for %q: %q, want it to start %q", value, got, want)
@@ -153,5 +157,33 @@ func TestSuggestBriefAsksWithTheResults(t *testing.T) {
 	busy := []api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: "x"}}}}
 	if text, _ := m.loop.SuggestBrief(context.Background(), busy, "q", "hits"); text != "" {
 		t.Error("a brief asked mid-turn")
+	}
+}
+
+// TestPlusTells: "+ text" hands the text to the library's client and says what it did; a refusal
+// says why. No turn starts.
+func TestPlusTells(t *testing.T) {
+	dir := t.TempDir()
+	cli := filepath.Join(dir, "library")
+	os.WriteFile(cli, []byte("#!/bin/sh\necho 'note added: kept-global'\n"), 0o755)
+	m := readyModel(t)
+	m.loop.Config.LibraryCLI = cli
+	m.textarea.SetValue("+ we keep the library global")
+	next, cmd := m.handleSubmit()
+	m = next.(Model)
+	if cmd == nil || m.state != stateInput || !strings.Contains(plain(m.viewBuf), "+ we keep the library global") {
+		t.Fatalf("state %v, view %q", m.state, plain(m.viewBuf))
+	}
+	done, ok := cmd().(tellDoneMsg)
+	if !ok || done.err != nil || done.said != "note added: kept-global" {
+		t.Fatalf("done %+v", done)
+	}
+	next, _ = m.Update(done)
+	if v := plain(next.(Model).viewBuf); !strings.Contains(v, "✓ note added: kept-global") || len(m.loop.Session.Messages) != 0 {
+		t.Errorf("view %q", v)
+	}
+	next, _ = m.Update(tellDoneMsg{err: errors.New("the library didn't take it: exists")})
+	if v := plain(next.(Model).viewBuf); !strings.Contains(v, "✗ the library didn't take it: exists") {
+		t.Errorf("refusal %q", v)
 	}
 }

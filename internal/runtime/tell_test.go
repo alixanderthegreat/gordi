@@ -1,0 +1,121 @@
+package runtime
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alixanderthegreat/gordi/internal/journal"
+)
+
+// fakeLibraryCLI is a library client that writes its arguments, one a line, to a file and says
+// what it did; with fail set it refuses, saying why.
+func fakeLibraryCLI(t *testing.T, fail bool) (cli, argsFile string) {
+	t.Helper()
+	dir := t.TempDir()
+	argsFile = filepath.Join(dir, "args")
+	script := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > " + argsFile + "\n"
+	if fail {
+		script += "echo 'some-note already exists - use library note update some-note' >&2\nexit 1\n"
+	} else {
+		script += "echo 'committing'\necho 'note added: some-note'\n"
+	}
+	cli = filepath.Join(dir, "library")
+	if err := os.WriteFile(cli, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return cli, argsFile
+}
+
+func tellingLoop(t *testing.T, cli string) *ConversationLoop {
+	loop := newScriptedLoop(&scriptedClient{}, nil)
+	loop.Config.LibraryCLI = cli
+	loop.Journal = journal.New(filepath.Join(t.TempDir(), journal.DirName))
+	loop.now = func() time.Time { return time.Date(2026, 12, 5, 19, 0, 0, 0, time.UTC) }
+	return loop
+}
+
+func TestTell_textIsANote(t *testing.T) {
+	cli, argsFile := fakeLibraryCLI(t, false)
+	loop := tellingLoop(t, cli)
+	said, err := loop.Tell(context.Background(), "  We decided the library stays global; gordi keeps its own journal.\nMore detail here.  ")
+	if err != nil || said != "note added: some-note" {
+		t.Fatalf("said %q, %v", said, err)
+	}
+	raw, _ := os.ReadFile(argsFile)
+	args := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	want := []string{"note", "add", "We decided the library stays global; gordi keeps its own…", "-tags", "gordi,told", "-source", "gordi, 2026-12-05", "-body"}
+	if len(args) < len(want) || strings.Join(args[:len(want)], "|") != strings.Join(want, "|") {
+		t.Fatalf("args %q", args)
+	}
+	if !strings.Contains(string(raw), "More detail here.") {
+		t.Error("the body lost its second line")
+	}
+	steps, _ := loop.Journal.Trail("library global journal", 5)
+	if len(steps) != 1 || steps[0].Kind != journal.LabelTold {
+		t.Errorf("trail %+v; want the tell", steps)
+	}
+	if got := withTrail("# Search\n\nhead.\n\n## Code\n\nx", "q", steps); !strings.Contains(got, "you told the library: We decided") {
+		t.Errorf("card %q", got)
+	}
+}
+
+func TestTell_files(t *testing.T) {
+	cli, argsFile := fakeLibraryCLI(t, false)
+	loop := tellingLoop(t, cli)
+	dir := t.TempDir()
+	md := filepath.Join(dir, "walk-talk.md")
+	txt := filepath.Join(dir, "a-book.txt")
+	pdf := filepath.Join(dir, "x.pdf")
+	for _, p := range []string{md, txt, pdf} {
+		os.WriteFile(p, []byte("text"), 0o644)
+	}
+	if _, err := loop.Tell(context.Background(), md); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(argsFile)
+	if got := strings.Join(strings.Fields(string(raw)), " "); got != "note add walk-talk -tags gordi,told -source gordi, 2026-12-05 -file "+md {
+		t.Errorf("md: %q", got)
+	}
+	if _, err := loop.Tell(context.Background(), txt); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(argsFile); strings.Join(strings.Fields(string(raw)), " ") != "add "+txt {
+		t.Errorf("txt: %q", raw)
+	}
+	if _, err := loop.Tell(context.Background(), pdf); err == nil || !strings.Contains(err.Error(), "only .md") {
+		t.Errorf("pdf: %v", err)
+	}
+}
+
+func TestTell_refusedOrNoClient(t *testing.T) {
+	cli, _ := fakeLibraryCLI(t, true)
+	loop := tellingLoop(t, cli)
+	if _, err := loop.Tell(context.Background(), "a note"); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Errorf("refused: %v", err)
+	}
+	if steps, _ := loop.Journal.Trail("note", 5); len(steps) != 0 {
+		t.Error("a refused tell was journaled")
+	}
+	t.Setenv("PATH", t.TempDir())
+	none := tellingLoop(t, "")
+	if _, err := none.Tell(context.Background(), "a note"); err != ErrNoLibraryCLI {
+		t.Errorf("no client: %v", err)
+	}
+	if _, err := none.Tell(context.Background(), "   "); err == nil {
+		t.Error("an empty tell")
+	}
+}
+
+func TestTellTitle(t *testing.T) {
+	if got := tellTitle("short title\nbody"); got != "short title" {
+		t.Errorf("%q", got)
+	}
+	long := strings.Repeat("word ", 30)
+	if got := tellTitle(long); !strings.HasSuffix(got, "…") || len([]rune(got)) > tellTitleChars+1 {
+		t.Errorf("%q", got)
+	}
+}

@@ -70,6 +70,9 @@ type GlobalConfig struct {
 	Recall bool `json:"recall"`
 	// LibraryURL is the library recall searches. Empty means base_url's host with /library.
 	LibraryURL string `json:"library_url"`
+	// LibraryCLI is the library's command-line client, which "+" tells things to (its "note add"
+	// and "add"). Empty means "library" when it's on PATH.
+	LibraryCLI string `json:"library_cli"`
 	// MCPServers are the MCP servers Gordi starts or reaches. They are the only ones it uses.
 	MCPServers []MCPServer `json:"mcp_servers"`
 }
