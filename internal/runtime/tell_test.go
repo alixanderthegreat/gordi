@@ -163,3 +163,33 @@ func TestSaidLine(t *testing.T) {
 		t.Errorf("fallback said %q", got)
 	}
 }
+
+// TestKeepPrivate: "*" keeps the note in the journal and never runs the library's client; "-" takes a
+// private note out of the journal first, and runs the client only when none matches.
+func TestKeepPrivate(t *testing.T) {
+	cli, argsFile := fakeLibraryCLI(t, false)
+	loop := tellingLoop(t, cli)
+	said, err := loop.KeepPrivate("  a private thing, kept here  ")
+	if err != nil || !strings.Contains(said, "never the library") {
+		t.Fatalf("said %q %v", said, err)
+	}
+	if _, err := os.Stat(argsFile); err == nil {
+		t.Error("the library's client ran for a private note")
+	}
+	said, err = loop.Untell(context.Background(), "a private thing")
+	if err != nil || !strings.Contains(said, "taken out of Gordi's journal") {
+		t.Errorf("untell said %q %v", said, err)
+	}
+	if _, err := os.Stat(argsFile); err == nil {
+		t.Error("the library's client ran for a private note's removal")
+	}
+	if _, err := loop.Untell(context.Background(), "a shared note"); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(argsFile); !strings.Contains(string(raw), "rm") {
+		t.Errorf("a shared note's removal didn't reach the client: %q", raw)
+	}
+	if _, err := loop.KeepPrivate(" "); err == nil {
+		t.Error("an empty private note was kept")
+	}
+}

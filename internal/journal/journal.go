@@ -22,12 +22,13 @@ import (
 
 // Node labels and edge labels.
 const (
-	LabelTurn   = "turn"
-	LabelSearch = "search"
-	LabelHit    = "hit"
-	LabelTold   = "told"   // something the person told the library with "+"
-	LabelWrote  = "wrote"  // a free write (".") into the conversation, no model called
-	LabelUntold = "untold" // a note the person took out of the library with "-"
+	LabelTurn    = "turn"
+	LabelSearch  = "search"
+	LabelHit     = "hit"
+	LabelTold    = "told"    // something the person told the library with "+"
+	LabelWrote   = "wrote"   // a free write (".") into the conversation, no model called
+	LabelUntold  = "untold"  // a note the person took out of the library with "-"
+	LabelPrivate = "private" // a note kept with "*": the journal's alone, never the library (greatproject #1645)
 
 	EdgeFound    = "found"    // search -> hit: what the search box showed
 	EdgeCarried  = "carried"  // turn -> hit: on the card that went with the message
@@ -132,6 +133,76 @@ func (j *Journal) RecordUntold(at time.Time, session, note string) error {
 		}, "session")
 		return err
 	})
+}
+
+// RecordPrivate keeps a note in the journal alone ("*"): never sent to the library, found again by
+// its words in the trail, listed by /brain, and taken out by RemovePrivate.
+func (j *Journal) RecordPrivate(at time.Time, session, text string) error {
+	if j == nil {
+		return errors.New("journal: no journal to keep a private note in")
+	}
+	return j.with(func(g *gordian.Graph) error {
+		_, err := g.AddIndexedNode(LabelPrivate, map[string]any{
+			"session": session, "at": at.UTC().Format(time.RFC3339Nano), "text": text,
+		}, "session")
+		return err
+	})
+}
+
+// Private is the private notes, newest first.
+func (j *Journal) Private() ([]Step, error) {
+	if j == nil {
+		return nil, nil
+	}
+	var out []Step
+	err := j.with(func(g *gordian.Graph) error {
+		nodes, err := g.AllNodes(LabelPrivate)
+		if err != nil {
+			return err
+		}
+		for _, n := range nodes {
+			at, _ := time.Parse(time.RFC3339Nano, str(n.Props, "at"))
+			out = append(out, Step{Kind: LabelPrivate, At: at, Text: str(n.Props, "text")})
+		}
+		return nil
+	})
+	sort.SliceStable(out, func(a, b int) bool { return out[a].At.After(out[b].At) })
+	return out, err
+}
+
+// RemovePrivate takes out the newest private note that note names: its whole text, or the start of
+// its first line, case aside. It returns the note's first line, or "" when none matches.
+func (j *Journal) RemovePrivate(note string) (string, error) {
+	if j == nil {
+		return "", nil
+	}
+	want := strings.ToLower(strings.Join(strings.Fields(note), " "))
+	if want == "" {
+		return "", nil
+	}
+	removed := ""
+	err := j.with(func(g *gordian.Graph) error {
+		nodes, err := g.AllNodes(LabelPrivate)
+		if err != nil {
+			return err
+		}
+		sort.SliceStable(nodes, func(a, b int) bool { return str(nodes[a].Props, "at") > str(nodes[b].Props, "at") })
+		for _, n := range nodes {
+			text := str(n.Props, "text")
+			first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+			first = strings.ToLower(strings.Join(strings.Fields(first), " "))
+			whole := strings.ToLower(strings.Join(strings.Fields(text), " "))
+			if whole == want || strings.HasPrefix(first, want) {
+				if err := g.DeleteNode(n.ID, "session"); err != nil {
+					return err
+				}
+				removed, _, _ = strings.Cut(strings.TrimSpace(text), "\n")
+				return nil
+			}
+		}
+		return nil
+	})
+	return removed, err
 }
 
 // Wrote is a free write: what the person wrote into the conversation without calling the model.
@@ -258,7 +329,7 @@ func (j *Journal) Trail(query string, limit int) ([]Step, error) {
 	}
 	var steps []Step
 	err := j.with(func(g *gordian.Graph) error {
-		for _, label := range []string{LabelSearch, LabelTurn, LabelTold, LabelWrote, LabelUntold} {
+		for _, label := range []string{LabelSearch, LabelTurn, LabelTold, LabelWrote, LabelUntold, LabelPrivate} {
 			nodes, err := g.AllNodes(label)
 			if err != nil {
 				return err
@@ -268,7 +339,7 @@ func (j *Journal) Trail(query string, limit int) ([]Step, error) {
 				switch label {
 				case LabelTurn:
 					text = str(n.Props, "message")
-				case LabelTold, LabelWrote, LabelUntold:
+				case LabelTold, LabelWrote, LabelUntold, LabelPrivate:
 					text = str(n.Props, "text")
 				}
 				score := shared(words, Words(text))

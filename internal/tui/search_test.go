@@ -44,6 +44,7 @@ func TestRoute(t *testing.T) {
 		{"/help", "command", "/help"},
 		{"+ we keep the library global", "tell", "we keep the library global"},
 		{"- we keep the library global", "untell", "we keep the library global"},
+		{"* a private thing", "private", "a private thing"},
 		{"what's 2 > 1?", "search", "what's 2 > 1?"}, // only the first character routes
 	} {
 		if k, r := route(c.in); k != c.kind || r != c.rest {

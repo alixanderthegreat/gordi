@@ -11,8 +11,9 @@ import (
 // goes to the global library through its client (runtime.Tell), and Gordi's journal notes it.
 
 const (
-	tellMark   = "+"
-	untellMark = "-" // takes a note out of the library, by its name or title
+	tellMark    = "+"
+	untellMark  = "-" // takes a note out of the library, by its name or title; a private note first
+	privateMark = "*" // a private note: Gordi's journal alone, never the library
 )
 
 // tellDoneMsg is a finished tell.
@@ -49,6 +50,16 @@ func (m Model) startUntell(note string) (tea.Model, tea.Cmd) {
 		said, err := loop.Untell(context.Background(), note)
 		return tellDoneMsg{said, err}
 	}
+}
+
+// startPrivate keeps a note in Gordi's journal alone. It's local and quick, so it runs here.
+func (m Model) startPrivate(note string) (tea.Model, tea.Cmd) {
+	if note == "" || m.loop == nil {
+		return m, nil
+	}
+	m.viewBuf += searchLabelStyle.Render("* "+firstLine(note)) + "\n"
+	said, err := m.loop.KeepPrivate(note)
+	return m.onTellDone(tellDoneMsg{said, err})
 }
 
 // onTellDone says what the library made of it.

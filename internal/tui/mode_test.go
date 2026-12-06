@@ -18,6 +18,7 @@ func TestMode_markShowsOnce(t *testing.T) {
 		{"/help", "/", "help", "/help", "command"},
 		{"+ a note", "+", "a note", "+ a note", "tell"},
 		{"- a note", "-", "a note", "- a note", "untell"},
+		{"* a note", "*", "a note", "* a note", "private"},
 		{"? why", "?", "why", "? why", "search"},
 		{"why", "", "why", "why", "search"},
 	} {

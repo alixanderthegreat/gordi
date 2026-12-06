@@ -31,10 +31,10 @@ type Line struct {
 
 // Brain is the five lists, and the counts behind them.
 type Brain struct {
-	Keep, Noise, Missing, Stale, Told []Line
-	Notes, Stubs, Hits                int
-	Began                             time.Time // the journal's first record
-	Young                             bool      // the journal is younger than Window: nothing is stale yet
+	Keep, Noise, Missing, Stale, Told, Private []Line
+	Notes, Stubs, Hits, Privates               int
+	Began                                      time.Time // the journal's first record
+	Young                                      bool      // the journal is younger than Window: nothing is stale yet
 }
 
 // Build makes the lists from the journal's use since now-Window and the library's notes.
@@ -116,6 +116,13 @@ func Build(u journal.Usage, notes []recall.NoteSummary, now time.Time) Brain {
 		b.Missing = append(b.Missing, Line{ID: "search", Text: fmt.Sprintf("%q found nothing (%s)", q, s.At.Format("01-02")), Do: "+ what the answer was"})
 	}
 
+	b.Privates = len(u.Private)
+	for i, p := range u.Private {
+		if i == Most {
+			break
+		}
+		b.Private = append(b.Private, Line{ID: "*", Text: fmt.Sprintf("%s %s", p.At.Format("01-02 15:04"), firstLine(p.Text))})
+	}
 	for _, t := range u.Told {
 		mark := "+"
 		if t.Kind == journal.LabelUntold {
@@ -160,6 +167,7 @@ func (b Brain) Text() string {
 	} else {
 		section("Stale (no search found it lately)", "none", b.Stale)
 	}
+	section(fmt.Sprintf("Private (%d, Gordi's journal alone: no other agent reads them)", b.Privates), "none: * keeps one", b.Private)
 	section("Lately told and taken out", "nothing yet", b.Told)
 	return s.String()
 }

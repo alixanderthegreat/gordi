@@ -18,7 +18,8 @@ import (
 //	!              run a shell command
 //	/              a Gordi command
 //	+              tell the library: a note, or a file (tell.go)
-//	-              take a note out of the library, by its name or title (tell.go)
+//	-              take a note out of the library, by its name or title (tell.go); a private note first
+//	*              a private note: Gordi's journal alone, never the library (tell.go)
 //	.              free writing: into the conversation, no model called (write.go)
 //
 // That's the loop on the board - search, see, brief, act, record - typed. After a search the model
@@ -44,6 +45,8 @@ func route(text string) (kind, rest string) {
 		return "tell", strings.TrimSpace(text[len(tellMark):])
 	case strings.HasPrefix(text, untellMark):
 		return "untell", strings.TrimSpace(text[len(untellMark):])
+	case strings.HasPrefix(text, privateMark):
+		return "private", strings.TrimSpace(text[len(privateMark):])
 	case strings.HasPrefix(text, chatMark):
 		return "chat", strings.TrimSpace(text[len(chatMark):])
 	case strings.HasPrefix(text, searchMark):

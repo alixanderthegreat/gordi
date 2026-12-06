@@ -56,3 +56,39 @@ func TestUsage(t *testing.T) {
 		t.Error("a nil journal has a use")
 	}
 }
+
+// TestPrivate: a private note is kept, listed newest first, found by the trail, counted in Usage, and
+// removed by the start of its first line, case aside; a name that matches none removes nothing.
+func TestPrivate(t *testing.T) {
+	j := open(t)
+	at := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
+	if err := j.RecordPrivate(at, "s", "The quiet hours are ten to noon\nand four to six"); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.RecordPrivate(at.Add(time.Hour), "s", "A second private thing"); err != nil {
+		t.Fatal(err)
+	}
+	ps, err := j.Private()
+	if err != nil || len(ps) != 2 || ps[0].Text != "A second private thing" {
+		t.Fatalf("private %+v %v", ps, err)
+	}
+	if steps, _ := j.Trail("quiet hours", 5); len(steps) != 1 || steps[0].Kind != LabelPrivate {
+		t.Errorf("trail %+v", steps)
+	}
+	if u, _ := j.Usage(at.Add(-time.Hour)); len(u.Private) != 2 || !u.Began.Equal(at) {
+		t.Errorf("usage private %d began %v", len(u.Private), u.Began)
+	}
+	if got, err := j.RemovePrivate("no such note"); err != nil || got != "" {
+		t.Errorf("a miss removed %q %v", got, err)
+	}
+	if got, err := j.RemovePrivate("the QUIET hours"); err != nil || got != "The quiet hours are ten to noon" {
+		t.Errorf("removed %q %v", got, err)
+	}
+	if ps, _ := j.Private(); len(ps) != 1 {
+		t.Errorf("left %+v", ps)
+	}
+	var none *Journal
+	if err := none.RecordPrivate(at, "s", "x"); err == nil {
+		t.Error("a nil journal kept a note")
+	}
+}
