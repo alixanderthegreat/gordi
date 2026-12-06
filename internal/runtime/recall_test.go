@@ -14,6 +14,7 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/api"
 	gctx "github.com/alixanderthegreat/gordi/internal/context"
 	"github.com/alixanderthegreat/gordi/internal/journal"
+	"github.com/alixanderthegreat/gordi/internal/live"
 	"github.com/alixanderthegreat/gordi/internal/recall"
 )
 
@@ -352,5 +353,37 @@ func TestWithTrail_nothingFromTheLibrary(t *testing.T) {
 	}
 	if withTrail("card", "q", nil) != "card" {
 		t.Error("no trail leaves the card alone")
+	}
+}
+
+// TestSearch_showsLiveHits: a search asks Gitea beside the library, and what's true now goes on
+// the card under its heading, with IDs the ledger keeps (#1625).
+func TestSearch_showsLiveHits(t *testing.T) {
+	srv, _ := library(t, 0)
+	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[{"number":955,"title":"drift sees a mounted file differ","state":"open","updated_at":"2026-12-04T00:00:00Z","repository":{"full_name":"o/census"}}]`))
+	}))
+	defer gitea.Close()
+	loop := newScriptedLoop(&scriptedClient{}, nil)
+	loop.Searcher = recall.New(srv.URL, "")
+	loop.Gitea = &live.Gitea{URL: gitea.URL, Token: "t", HTTP: gitea.Client(), Limit: 5}
+	res := loop.Search(context.Background(), "mounted file")
+	liveAt, code := strings.Index(res.Text, "## Live"), strings.Index(res.Text, "## Code")
+	if liveAt < 0 || code < liveAt || !strings.Contains(res.Text, "- o/census#955 issue, open: drift sees a mounted file differ (updated 2026-12-0") {
+		t.Errorf("card:\n%s", res.Text)
+	}
+	found := false
+	for _, h := range res.Hits {
+		found = found || h.ID == "issue:o/census#955"
+	}
+	if !found {
+		t.Errorf("hits %+v lack the live one", res.Hits)
+	}
+}
+
+func TestWithLive_nothingFromTheLibrary(t *testing.T) {
+	got := withLive("", "drift", []live.Hit{{ID: "pull:o/r#3", Title: "x", State: "closed"}})
+	if !strings.HasPrefix(got, "# Search\n\nThe live results for the search \"drift\"; the library found nothing.\n\n## Live\n\n- o/r#3 PR, closed: x") {
+		t.Errorf("got %q", got)
 	}
 }
