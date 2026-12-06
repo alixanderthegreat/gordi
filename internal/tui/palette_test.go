@@ -52,17 +52,17 @@ func TestPalette(t *testing.T) {
 
 	m.textarea.SetValue("!")
 	mm, _ := m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
-	if got := mm.(Model).textarea.Value(); got != "!ssh core 'scripts/deploy.sh worker'" {
+	if got := mm.(Model).input(); got != "!ssh core 'scripts/deploy.sh worker'" {
 		t.Errorf("Tab on !: %q", got)
 	}
 	m.textarea.SetValue("?")
 	mm, _ = m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
-	if got := mm.(Model).textarea.Value(); got != "? jobber dry run" {
+	if got := mm.(Model).input(); got != "? jobber dry run" {
 		t.Errorf("Tab on ?: %q", got)
 	}
 	m.textarea.SetValue(">")
 	mm, _ = m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
-	if got := mm.(Model); got.textarea.Value() != "> check the worker's log" || !got.suggest.taken {
+	if got := mm.(Model); got.input() != "> check the worker's log" || !got.suggest.taken {
 		t.Errorf("Tab on >: %q, taken %v", got.textarea.Value(), got.suggest.taken)
 	}
 }

@@ -1,0 +1,64 @@
+package tui
+
+import "strings"
+
+// mode.go: a mark typed into the empty box becomes the box's mode (greatproject #1625). The prompt
+// shows it once, in the prompt's two columns, and the text after it is what's written: typing "."
+// used to show "· ." - the mode in the prompt and the mark again in the text. Backspace in an empty
+// box drops the mode; send puts the mark back in front and routes the line as before (search.go).
+
+// modeMarks are the marks that become a mode.
+const modeMarks = "?>!/+."
+
+// input is the whole line as route reads it: the mode's mark, then the text.
+func (m Model) input() string {
+	v := m.textarea.Value()
+	switch m.mode {
+	case "":
+		return v
+	case "!", "/": // a command reads on from its mark
+		return m.mode + v
+	}
+	return m.mode + " " + v
+}
+
+// takeMode moves a mark that leads the text into the mode, when the line is still that mark's:
+// "./x" and ".." stay searches, so a "." followed by one of those goes back into the text.
+func (m Model) takeMode() Model {
+	v := m.textarea.Value()
+	if m.mode == "" && v != "" && strings.Contains(modeMarks, v[:1]) {
+		if kind, _ := route(v); kind != "search" || v[:1] == searchMark {
+			m.mode = v[:1]
+			m.textarea.SetValue(strings.TrimPrefix(v[1:], " "))
+			m.textarea.CursorEnd()
+			return m.takeMode() // "??" or "> >": one mark is the mode
+		}
+	}
+	if r := m.textarea.Value(); m.mode != "" && strings.HasPrefix(r, " ") {
+		m.textarea.SetValue(strings.TrimLeft(r, " ")) // the space after a mark is the prompt's
+		m.textarea.CursorEnd()
+	}
+	if m.mode == writeMark {
+		if r := m.textarea.Value(); strings.HasPrefix(r, "/") || strings.HasPrefix(r, ".") {
+			m.mode = ""
+			m.textarea.SetValue(writeMark + r)
+			m.textarea.CursorEnd()
+		}
+	}
+	return m
+}
+
+// setInput puts a whole line in the box (a recalled entry, a suggestion), its mark becoming the mode.
+func (m Model) setInput(s string) Model {
+	m.mode = ""
+	m.textarea.SetValue(s)
+	m.textarea.CursorEnd()
+	return m.takeMode()
+}
+
+// clearInput empties the box and its mode.
+func (m Model) clearInput() Model {
+	m.mode = ""
+	m.textarea.Reset()
+	return m
+}

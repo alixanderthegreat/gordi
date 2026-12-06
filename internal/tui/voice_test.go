@@ -81,7 +81,7 @@ func TestVoiceNotSetUp(t *testing.T) {
 func TestTranscriptIsForTheModel(t *testing.T) {
 	m := voiceModel("")
 	mm, _, _ := m.handleVoiceMsg(voiceTranscriptMsg{text: "look at the compaction code"})
-	if got := mm.(Model).textarea.Value(); got != "> look at the compaction code" {
+	if got := mm.(Model).input(); got != "> look at the compaction code" {
 		t.Errorf("input = %q", got)
 	}
 }

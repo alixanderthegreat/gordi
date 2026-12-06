@@ -356,8 +356,8 @@ func TestHelpFitsTheScreen(t *testing.T) {
 func TestQuestionMarkIsASearch(t *testing.T) {
 	m := readyModel(t)
 	mm, _ := m.handleKey(runeKey("?"))
-	if mm.(Model).state != stateInput || mm.(Model).textarea.Value() != "?" {
-		t.Fatalf("? on an empty input: state %v, input %q", mm.(Model).state, mm.(Model).textarea.Value())
+	if mm.(Model).state != stateInput || mm.(Model).input() != "? " || mm.(Model).mode != "?" {
+		t.Fatalf("? on an empty input: state %v, input %q", mm.(Model).state, mm.(Model).input())
 	}
 	m.textarea.SetValue("/help")
 	if mm, _ = m.handleSubmit(); mm.(Model).state != stateHelp {

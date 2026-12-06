@@ -27,8 +27,8 @@ func TestTypingDuringATurn(t *testing.T) {
 	m.state = stateBusy
 
 	m = typeText(m, "/voice off")
-	if m.textarea.Value() != "/voice off" {
-		t.Fatalf("typing during a turn reached the input as %q", m.textarea.Value())
+	if m.input() != "/voice off" {
+		t.Fatalf("typing during a turn reached the input as %q", m.input())
 	}
 	mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = mm.(Model)

@@ -95,6 +95,7 @@ type Model struct {
 	// Widgets.
 	viewport viewport.Model
 	textarea textarea.Model
+	mode     string // the mark the box is in (mode.go), "" for none
 	spinner  spinner.Model
 	complete emojiComplete
 	suggest  nextSuggestion
@@ -333,11 +334,11 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // handleSubmit sends what's in the input box, if anything.
 func (m Model) handleSubmit() (tea.Model, tea.Cmd) {
-	text := strings.TrimSpace(m.textarea.Value())
-	if text == "" {
+	text := strings.TrimSpace(m.input())
+	if text == "" || text == m.mode {
 		return m, nil
 	}
-	m.textarea.Reset()
+	m = m.clearInput()
 	m.history.Push(text)
 	m.history.Reset()
 	m = m.endSuggestion(strings.TrimSpace(strings.TrimPrefix(text, chatMark)))
@@ -510,12 +511,16 @@ func (m Model) renderStatusBar() string {
 
 // renderInputArea is the input box with its prompt, and the completions under it.
 func (m Model) renderInputArea() string {
-	lines := strings.Split(m.textarea.View(), "\n")
+	ta := m.textarea
+	if m.mode != "" {
+		ta.Placeholder = "" // the mode's prompt says what the box is for
+	}
+	lines := strings.Split(ta.View(), "\n")
 	completing := m.completing()
 	// The prompt says where Enter sends it (search.go): a search unless the first character says
 	// otherwise.
 	prompt := searchLabelStyle.Render("? ")
-	switch kind, _ := route(strings.TrimSpace(m.textarea.Value())); kind {
+	switch kind, _ := route(strings.TrimSpace(m.input())); kind {
 	case "shell":
 		// A red exclamation in the prompt's two columns, so it can't pass for a message.
 		prompt = shellPromptStyle.Render("❗")
@@ -526,7 +531,7 @@ func (m Model) renderInputArea() string {
 	case "tell":
 		prompt = searchLabelStyle.Render("+ ")
 	case "write":
-		prompt = statusStyle.Render("· ")
+		prompt = statusStyle.Render(". ")
 	}
 	for i := range lines {
 		if i == 0 {
@@ -548,6 +553,9 @@ func (m Model) inputRows() int {
 	limit := maxInputRows
 	if m.height > 0 {
 		limit = min(limit, max(m.height/4, 1))
+	}
+	if m.textarea.Value() == "" && m.mode != "" {
+		return 1
 	}
 	if m.textarea.Value() == "" { // the placeholder, a suggestion maybe, shown whole
 		wrapped := ansi.Wordwrap(m.textarea.Placeholder, max(m.textarea.Width(), 1), "")

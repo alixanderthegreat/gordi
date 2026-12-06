@@ -22,8 +22,9 @@ const paletteMarks = ">!/?"
 
 // paletteGhost is the ghost text after a lone mode character, or "".
 func (m Model) paletteGhost() string {
-	v := m.textarea.Value()
-	if len(v) != 1 || !strings.Contains(paletteMarks, v) {
+	m = m.takeMode() // a lone mark set into the box (not typed) is its mode too
+	v := m.mode
+	if m.textarea.Value() != "" || v == "" || !strings.Contains(paletteMarks, v) {
 		return ""
 	}
 	switch v {
@@ -80,22 +81,18 @@ func lastShellLine(reply string) string {
 	return last
 }
 
-// takePalette is Tab on a lone mode character with a candidate: the candidate goes into the box
-// after its mark, to edit or send.
+// takePalette is Tab in a mode with an empty box and a candidate: the candidate goes into the box,
+// to edit or send.
 func (m Model) takePalette() (Model, bool) {
+	m = m.takeMode()
 	g := m.paletteGhost()
 	if g == "" {
 		return m, false
 	}
-	v := m.textarea.Value()
-	sep := " "
-	if v == "!" || v == "/" {
-		sep = "" // a command reads on from its mark
-	}
-	if v == chatMark {
+	if m.mode == chatMark {
 		m.suggest.taken = true
 	}
-	m.textarea.SetValue(v + sep + g)
+	m.textarea.SetValue(g) // the mode stays: the candidate is its text
 	m.textarea.CursorEnd()
 	return m, true
 }
@@ -107,8 +104,8 @@ func (m Model) withPalette(line string) string {
 	if g == "" {
 		return line
 	}
-	// The input's own prompt ("┃ "), the mark, and the cursor's cell.
-	head := ansi.Truncate(line, ansi.StringWidth(m.textarea.Prompt)+ansi.StringWidth(m.textarea.Value())+1, "")
+	// The input's own prompt ("┃ ") and the cursor's cell: the box is empty, its mark in the mode.
+	head := ansi.Truncate(line, ansi.StringWidth(m.textarea.Prompt)+1, "")
 	room := max(m.textarea.Width()-ansi.StringWidth(head), 0)
 	return head + ansi.Truncate(statusStyle.Render(g+"   ⇥ Tab"), room, "…")
 }
