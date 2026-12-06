@@ -22,15 +22,17 @@ import (
 const inputPlaceholder = "Search, or > to chat · ! shell · / commands"
 
 type nextSuggestion struct {
-	gen   int    // which turn's suggestion is wanted: a late answer for an older turn is dropped
-	text  string // shown now, "" when none
-	taken bool   // Tab put it in the box
-	probe bool   // an outward suggestion shown while they're held
+	gen    int    // which turn's suggestion is wanted: a late answer for an older turn is dropped
+	text   string // shown now, "" when none
+	search string // the search the model expects next: "?"'s ghost (palette.go)
+	taken  bool   // Tab put it in the box
+	probe  bool   // an outward suggestion shown while they're held
 }
 
 type suggestionMsg struct {
-	gen  int
-	text string
+	gen    int
+	text   string
+	search string
 }
 
 // suggestCmd asks for a suggestion after the turn that just ended, off the UI's goroutine.
@@ -43,18 +45,22 @@ func (m Model) suggestCmd() tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		text, err := loop.SuggestNext(ctx, msgs)
+		sg, err := loop.SuggestNextWithSearch(ctx, msgs)
 		if err != nil {
 			return nil
 		}
-		return suggestionMsg{gen: gen, text: text}
+		return suggestionMsg{gen: gen, text: sg.Message, search: sg.Search}
 	}
 }
 
 // showSuggestion puts a suggestion in the empty input as its placeholder, if it's still for this
 // turn and the user hasn't started typing.
 func (m Model) showSuggestion(msg suggestionMsg) Model {
-	if msg.gen != m.suggest.gen || m.state != stateInput || m.textarea.Value() != "" {
+	if msg.gen != m.suggest.gen || m.state != stateInput {
+		return m
+	}
+	m.suggest.search = msg.search // "?" offers it whatever's typed
+	if m.textarea.Value() != "" {
 		return m
 	}
 	ok, probe := suggestionAllowed(msg.text)

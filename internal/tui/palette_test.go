@@ -82,3 +82,24 @@ func TestPalette_onlyALoneMark(t *testing.T) {
 		t.Errorf("! with no reply falls back to the last command run: %q", g)
 	}
 }
+
+// TestPalette_searchFromTheModel: the search the model expects next is "?"'s ghost, ahead of the
+// last search typed; a later suggestion's search replaces it.
+func TestPalette_searchFromTheModel(t *testing.T) {
+	m := readyModel(t)
+	m.history.Push("an old search")
+	m.suggest.gen = 3
+	m = m.showSuggestion(suggestionMsg{gen: 3, text: "deploy the worker", search: "worker deploy queue-ok"})
+	m.textarea.SetValue("?")
+	if g := m.paletteGhost(); g != "worker deploy queue-ok" {
+		t.Errorf("ghost %q", g)
+	}
+	m = m.showSuggestion(suggestionMsg{gen: 3, search: "foreman label"})
+	if g := m.paletteGhost(); g != "foreman label" {
+		t.Errorf("after a second suggestion: %q", g)
+	}
+	m = m.endSuggestion("? foreman label")
+	if g := m.paletteGhost(); g != "an old search" {
+		t.Errorf("after a send, the last search typed: %q", g)
+	}
+}

@@ -12,9 +12,9 @@ import (
 //	>  the brief, or the next-message suggestion (the model's)
 //	!  the shell command the last reply handed over; else the last one run
 //	/  the last Gordi command
-//	?  the last search
+//	?  the search the model expects next (same request as ">"'s); else the last search
 //
-// Only ">" asks the model, and only as the suggestions already do: the rest is read from the
+// Only ">" and "?" come from the model, and only from the one request the suggestions already make: the rest is read from the
 // last reply and the input history, so the palette costs nothing.
 
 // paletteMarks are the characters that open the palette, in the order route reads them.
@@ -39,6 +39,9 @@ func (m Model) paletteGhost() string {
 	case "/":
 		return m.lastTyped(func(e string) (string, bool) { return strings.CutPrefix(e, "/") })
 	case searchMark:
+		if m.suggest.search != "" {
+			return m.suggest.search
+		}
 		return m.lastTyped(func(e string) (string, bool) {
 			if k, rest := route(e); k == "search" && rest != "" {
 				return rest, true
