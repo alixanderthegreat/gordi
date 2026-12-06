@@ -147,3 +147,48 @@ func TestWithoutImagesKeepsTheText(t *testing.T) {
 		t.Fatalf("messages = %+v, want one with content %q", msgs, want)
 	}
 }
+
+// aTool is any tool, for requests that offer one.
+var aTool = api.Tool{Name: "read_file", Description: "read a file", InputSchema: api.InputSchema{Type: "object"}}
+
+// TestAnImageTurnGoesWithoutTools: goinfer refuses tools beside an image (400, "send images or
+// tools, not both"), so the turn that sends one goes without them, its image intact.
+func TestAnImageTurnGoesWithoutTools(t *testing.T) {
+	req := imageRequest
+	req.Tools = []api.Tool{aTool}
+	r, err := (&Client{Model: "m"}).buildRequest(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Tools) != 0 {
+		t.Errorf("tools = %v, want none beside the image", r.Tools)
+	}
+	if countImageParts(r.Messages) != 1 {
+		t.Errorf("images = %d, want the one being sent", countImageParts(r.Messages))
+	}
+}
+
+// TestAnOlderImageGoesAsANote: after an image turn, the conversation goes on with tools. goinfer
+// keeps the newest message that has an image however old, so an image sent again with every later
+// request would put each on its vision path, and each would be refused for its tools.
+func TestAnOlderImageGoesAsANote(t *testing.T) {
+	req := api.CreateMessageRequest{Tools: []api.Tool{aTool}, Messages: []api.Message{
+		imageRequest.Messages[0],
+		{Role: "assistant", Content: []api.ContentBlock{{Type: "text", Text: "a red square"}}},
+		textRequest.Messages[0],
+	}}
+	r, err := (&Client{Model: "m"}).buildRequest(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countImageParts(r.Messages); n != 0 {
+		t.Errorf("images = %d, want the older one replaced", n)
+	}
+	b, _ := json.Marshal(r)
+	if !strings.Contains(string(b), olderImageNote) || !strings.Contains(string(b), "what's this?") {
+		t.Errorf("request = %s, want the older message's text and the note", b)
+	}
+	if len(r.Tools) != 1 {
+		t.Errorf("tools = %d, want the tool offered again", len(r.Tools))
+	}
+}
