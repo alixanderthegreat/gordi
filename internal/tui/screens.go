@@ -188,7 +188,7 @@ var helpKeys = []helpSection{
 	{"Keys", [][2]string{
 		{"Enter", "send the message"},
 		{"Alt+Enter", "new line (Ctrl+N too)"},
-		{"text, or ?text", "search the library first: no model; the hits go with your next > message"},
+		{"text, ?text, @web", "library first, or @ the web: no model; hits go with your next > message"},
 		{">text", "send to the model; after a search, Tab takes the drafted brief"},
 		{"+text, *text, -note", "+ tells the library, * keeps it Gordi's alone; - takes one out"},
 		{".text", "free writing: into the conversation as your words, no model called; the next > message carries it"},

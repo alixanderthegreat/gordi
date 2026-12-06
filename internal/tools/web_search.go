@@ -26,8 +26,8 @@ const ddgMaxBytes = 200 * 1024
 // ddgLink finds a link to an outside page and its text on one line of DuckDuckGo Lite's HTML.
 var ddgLink = regexp.MustCompile(`(?i)<a\s[^>]*href=["'](http[^"']*)["'][^>]*>(.*?)</a>`)
 
-// searchResult is one hit, from either engine.
-type searchResult struct {
+// WebResult is one hit, from either engine.
+type WebResult struct {
 	Title   string `json:"title"`
 	URL     string `json:"url"`
 	Snippet string `json:"description"`
@@ -62,13 +62,7 @@ func ExecuteWebSearch(input map[string]any) (string, error) {
 	}
 	n = min(max(n, 1), 20)
 
-	var results []searchResult
-	var err error
-	if key := os.Getenv("BRAVE_API_KEY"); key != "" {
-		results, err = searchBrave(query, n, key)
-	} else {
-		results, err = searchDDG(query, n)
-	}
+	_, results, err := SearchWeb(query, n)
 	if err != nil {
 		return "", err
 	}
@@ -87,7 +81,18 @@ func ExecuteWebSearch(input map[string]any) (string, error) {
 	return b.String(), nil
 }
 
-func searchBrave(query string, n int, key string) ([]searchResult, error) {
+// SearchWeb asks Brave when BRAVE_API_KEY is set, else DuckDuckGo Lite, for n results, and names the engine it
+// asked. The query leaves the machine: callers search the web only when asked to.
+func SearchWeb(query string, n int) (engine string, results []WebResult, err error) {
+	if key := os.Getenv("BRAVE_API_KEY"); key != "" {
+		results, err = searchBrave(query, n, key)
+		return "Brave", results, err
+	}
+	results, err = searchDDG(query, n)
+	return "DuckDuckGo", results, err
+}
+
+func searchBrave(query string, n int, key string) ([]WebResult, error) {
 	params := neturl.Values{"q": {query}, "count": {strconv.Itoa(n)}}
 	req, err := http.NewRequest(http.MethodGet, braveSearchURL+"?"+params.Encode(), nil)
 	if err != nil {
@@ -106,7 +111,7 @@ func searchBrave(query string, n int, key string) ([]searchResult, error) {
 	}
 	var reply struct {
 		Web struct {
-			Results []searchResult `json:"results"`
+			Results []WebResult `json:"results"`
 		} `json:"web"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
@@ -119,7 +124,7 @@ func searchBrave(query string, n int, key string) ([]searchResult, error) {
 	return results, nil
 }
 
-func searchDDG(query string, n int) ([]searchResult, error) {
+func searchDDG(query string, n int) ([]WebResult, error) {
 	form := neturl.Values{"q": {query}}
 	req, err := http.NewRequest(http.MethodPost, ddgLiteURL, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -144,16 +149,16 @@ func searchDDG(query string, n int) ([]searchResult, error) {
 
 // parseDDGLite reads results line by line: a link line opens a result, and the next long
 // line of plain text is its snippet.
-func parseDDGLite(page string, n int) []searchResult {
-	var results []searchResult
-	var pending *searchResult
+func parseDDGLite(page string, n int) []WebResult {
+	var results []WebResult
+	var pending *WebResult
 	sc := bufio.NewScanner(strings.NewReader(page))
 	sc.Buffer(make([]byte, 0, 64*1024), ddgMaxBytes)
 	for sc.Scan() && len(results) < n {
 		line := sc.Text()
 		if m := ddgLink.FindStringSubmatch(line); m != nil && !isDDGAddress(m[1]) {
 			if title := visibleText(m[2]); title != "" {
-				pending = &searchResult{Title: title, URL: m[1]}
+				pending = &WebResult{Title: title, URL: m[1]}
 				continue
 			}
 		}

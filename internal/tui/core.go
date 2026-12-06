@@ -348,7 +348,7 @@ func (m Model) handleSubmit() (tea.Model, tea.Cmd) {
 }
 
 // submitText routes text by its first character (search.go): "!" runs a shell command, "/" a
-// Gordi command, ">" goes to the model, and the rest - "?" or nothing - is a search.
+// Gordi command, ">" goes to the model, "@" searches the web, and the rest - "?" or nothing - is a search.
 func (m Model) submitText(text string) (tea.Model, tea.Cmd) {
 	kind, rest := route(text)
 	switch kind {
@@ -364,6 +364,8 @@ func (m Model) submitText(text string) (tea.Model, tea.Cmd) {
 		return m.startPrivate(rest)
 	case "write":
 		return m.freeWrite(rest)
+	case "web":
+		return m.startWebSearch(rest)
 	case "chat":
 		if rest == "" {
 			return m, nil
@@ -542,6 +544,8 @@ func (m Model) renderInputArea() string {
 		prompt = searchLabelStyle.Render("* ")
 	case "write":
 		prompt = statusStyle.Render(". ")
+	case "web":
+		prompt = searchLabelStyle.Render("@ ")
 	}
 	for i := range lines {
 		if i == 0 {

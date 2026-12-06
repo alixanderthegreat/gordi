@@ -13,6 +13,9 @@ import (
 
 // renderSearchView is v for the screen.
 func renderSearchView(v recall.View) string {
+	if len(v.Web) > 0 {
+		return renderWebView(v)
+	}
 	var b strings.Builder
 	var empty []string
 	section := func(title string, items []recall.Item, line func(recall.Item) string) {
@@ -51,4 +54,18 @@ func renderSearchView(v recall.View) string {
 		b.WriteString("\n" + statusStyle.Render("  Nothing in: "+strings.Join(empty, ", ")) + "\n")
 	}
 	return strings.TrimLeft(b.String(), "\n")
+}
+
+// renderWebView is an "@" search for the screen: each page's host and title, then its snippet's first
+// line; the snippets go with the next message whole.
+func renderWebView(v recall.View) string {
+	var b strings.Builder
+	b.WriteString(searchLabelStyle.Render("The web") + statusStyle.Render(" ("+v.Engine+")") + "\n")
+	for _, it := range v.Web {
+		b.WriteString("  " + statusStyle.Render(it.Where) + "  " + it.Name + "\n")
+		if it.Summary != "" {
+			b.WriteString("      " + it.Summary + "\n")
+		}
+	}
+	return b.String()
 }
