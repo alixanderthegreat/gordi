@@ -73,7 +73,7 @@ func (loop *ConversationLoop) appendUserMessage(userText string) {
 	// Images come from the user's own words only, then from the ! commands' output.
 	content = append(content, loop.attachImages(userText)...)
 	content = append(content, loop.takeShellImages()...)
-	loop.Session.Messages = append(loop.Session.Messages, api.Message{Role: "user", Content: content})
+	loop.appendToUserTurn(content) // after a free write, the same turn (write.go)
 }
 
 // SendMessageStreaming runs one exchange: the user's message, then model responses and tool

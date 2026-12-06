@@ -53,6 +53,7 @@ type ConversationLoop struct {
 	recalled     recall.Result    // this turn's recall part, taken into the user message (recall.go)
 	searched     recall.Result    // the search box's last search, waiting for the next message (recall.go)
 	searchMu     sync.Mutex       // guards searched: a search runs beside a turn
+	wrote        bool             // the last user message is a free write: the next joins it (write.go)
 	lastRecall   recallStats      // the last lookup's numbers, for the cue card (recall.go)
 	saveFailed   bool             // the last checkpoint failed, so the next failure stays quiet
 	lastReply    time.Time        // when this process last had a reply from the model (compactearly.go)
