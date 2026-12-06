@@ -315,6 +315,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onStreamErr(msg)
 	case searchDoneMsg:
 		return m.onSearchDone(msg)
+	case tellDoneMsg:
+		return m.onTellDone(msg)
 	case mcpDoneMsg:
 		return m.mcpDone(msg), nil
 	case shellDoneMsg:
@@ -351,6 +353,8 @@ func (m Model) submitText(text string) (tea.Model, tea.Cmd) {
 		return m.startShellCommand(rest)
 	case "command":
 		return m.handleSlashCommand(rest)
+	case "tell":
+		return m.startTell(rest)
 	case "chat":
 		if rest == "" {
 			return m, nil
@@ -405,7 +409,7 @@ func (m Model) startTurn(text string) (tea.Model, tea.Cmd) {
 }
 
 // hintLine lists the chat screen's keys.
-const hintLine = "Enter=search  >=chat  !=shell  /=command  Alt+Enter=newline  Shift+Tab=mode"
+const hintLine = "Enter=search  >=chat  +=tell  !=shell  /=command  Alt+Enter=newline  Shift+Tab=mode"
 
 // View draws the current screen.
 func (m Model) View() string {
@@ -517,6 +521,8 @@ func (m Model) renderInputArea() string {
 		prompt = inputPromptStyle.Render("> ")
 	case "command":
 		prompt = inputPromptStyle.Render("/ ")
+	case "tell":
+		prompt = searchLabelStyle.Render("+ ")
 	}
 	for i := range lines {
 		if i == 0 {

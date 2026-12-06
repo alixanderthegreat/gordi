@@ -17,6 +17,7 @@ import (
 //	>              send to the model
 //	!              run a shell command
 //	/              a Gordi command
+//	+              tell the library: a note, or a file (tell.go)
 //
 // That's the loop on the board - search, see, brief, act, record - typed. After a search the model
 // drafts the brief, the message the hits suggest sending, as ghost text after "> ": Tab takes it
@@ -35,6 +36,8 @@ func route(text string) (kind, rest string) {
 		return "shell", text[1:]
 	case strings.HasPrefix(text, "/"):
 		return "command", text
+	case strings.HasPrefix(text, tellMark):
+		return "tell", strings.TrimSpace(text[len(tellMark):])
 	case strings.HasPrefix(text, chatMark):
 		return "chat", strings.TrimSpace(text[len(chatMark):])
 	case strings.HasPrefix(text, searchMark):

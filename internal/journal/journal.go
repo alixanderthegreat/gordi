@@ -25,6 +25,7 @@ const (
 	LabelTurn   = "turn"
 	LabelSearch = "search"
 	LabelHit    = "hit"
+	LabelTold   = "told" // something the person told the library with "+"
 
 	EdgeFound    = "found"    // search -> hit: what the search box showed
 	EdgeCarried  = "carried"  // turn -> hit: on the card that went with the message
@@ -94,6 +95,28 @@ type Search struct {
 	Session string
 	Query   string
 	Hits    []string
+}
+
+// Told is something the person told the library ("+"): a note or a book, saved there.
+type Told struct {
+	At      time.Time
+	Session string
+	Kind    string // note or book
+	Title   string
+	Text    string // what was typed: the note's text, or the file's path
+}
+
+// RecordTold writes that the library was told something.
+func (j *Journal) RecordTold(t Told) error {
+	if j == nil {
+		return nil
+	}
+	return j.with(func(g *gordian.Graph) error {
+		_, err := g.AddIndexedNode(LabelTold, map[string]any{
+			"session": t.Session, "at": t.At.UTC().Format(time.RFC3339Nano), "kind": t.Kind, "title": t.Title, "text": t.Text,
+		}, "session")
+		return err
+	})
 }
 
 // RecordSearch writes a search and the hits it found.
@@ -200,15 +223,18 @@ func (j *Journal) Trail(query string, limit int) ([]Step, error) {
 	}
 	var steps []Step
 	err := j.with(func(g *gordian.Graph) error {
-		for _, label := range []string{LabelSearch, LabelTurn} {
+		for _, label := range []string{LabelSearch, LabelTurn, LabelTold} {
 			nodes, err := g.AllNodes(label)
 			if err != nil {
 				return err
 			}
 			for _, n := range nodes {
 				text := str(n.Props, "query")
-				if label == LabelTurn {
+				switch label {
+				case LabelTurn:
 					text = str(n.Props, "message")
+				case LabelTold:
+					text = str(n.Props, "text")
 				}
 				score := shared(words, Words(text))
 				if score == 0 {

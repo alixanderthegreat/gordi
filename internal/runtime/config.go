@@ -63,6 +63,7 @@ type Config struct {
 	CompressOutput bool
 	Recall         bool   // the recall part of the cue card (recall.go)
 	LibraryURL     string // where recall searches; empty: base_url's host with /library
+	LibraryCLI     string // the library's client that "+" tells things to (tell.go); empty: "library" on PATH
 }
 
 // LoadConfig builds the config: defaults, then the global config file, then the environment.
@@ -104,6 +105,7 @@ func LoadConfig() *Config {
 		cfg.CompressOutput = g.CompressOutput
 		cfg.Recall = g.Recall
 		cfg.LibraryURL = g.LibraryURL
+		cfg.LibraryCLI = g.LibraryCLI
 		cfg.Theme = g.Theme
 		for _, s := range g.MCPServers {
 			own = append(own, MCPServerConfig(s))

@@ -108,8 +108,11 @@ func withTrail(card, query string, steps []journal.Step) string {
 	b.WriteString("## Your trail\n\n")
 	for _, s := range steps {
 		verb := "you searched"
-		if s.Kind == journal.LabelTurn {
+		switch s.Kind {
+		case journal.LabelTurn:
 			verb = "you said"
+		case journal.LabelTold:
+			verb = "you told the library"
 		}
 		text := strings.Join(strings.Fields(s.Text), " ")
 		if r := []rune(text); len(r) > 160 {
