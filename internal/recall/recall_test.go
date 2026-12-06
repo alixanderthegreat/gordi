@@ -3,6 +3,7 @@ package recall
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -264,5 +265,24 @@ func TestRepoName(t *testing.T) {
 	}
 	if got := RepoName(sub); got != "myrepo" {
 		t.Errorf("in a subdirectory of myrepo: %q", got)
+	}
+}
+
+// TestNotes reads the library's note list, stubs marked.
+func TestNotes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/notes" {
+			http.NotFound(w, r)
+			return
+		}
+		io.WriteString(w, `[{"Name":"a","Title":"A","Tags":["x"]},{"Name":"b","Stub":true}]`)
+	}))
+	defer srv.Close()
+	notes, err := New(srv.URL, "").Notes(context.Background())
+	if err != nil || len(notes) != 2 || notes[0].Title != "A" || !notes[1].Stub {
+		t.Errorf("notes %+v %v", notes, err)
+	}
+	if _, err := New(srv.URL+"/nope", "").Notes(context.Background()); err == nil {
+		t.Error("a 404 read as notes")
 	}
 }

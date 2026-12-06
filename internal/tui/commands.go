@@ -82,6 +82,8 @@ func (m Model) handleSlashCommand(cmd string) (tea.Model, tea.Cmd) {
 		return m.handleStatus()
 	case "/card":
 		return m.say(m.loop.CardText())
+	case "/brain":
+		return m.startBrain()
 	case "/init":
 		return m.handleInit()
 	case "/cost":

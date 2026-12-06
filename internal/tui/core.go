@@ -318,6 +318,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onSearchDone(msg)
 	case tellDoneMsg:
 		return m.onTellDone(msg)
+	case brainDoneMsg:
+		return m.onBrainDone(msg)
 	case mcpDoneMsg:
 		return m.mcpDone(msg), nil
 	case shellDoneMsg:
