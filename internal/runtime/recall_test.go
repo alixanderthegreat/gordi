@@ -13,6 +13,7 @@ import (
 
 	"github.com/alixanderthegreat/gordi/internal/api"
 	gctx "github.com/alixanderthegreat/gordi/internal/context"
+	"github.com/alixanderthegreat/gordi/internal/journal"
 	"github.com/alixanderthegreat/gordi/internal/recall"
 )
 
@@ -316,5 +317,40 @@ func TestNewConversationLoop_searcherWithRecallOff(t *testing.T) {
 	l := NewConversationLoop(&Config{Model: "m", BaseURL: "http://127.0.0.1:8080/v1"}, &scriptedClient{})
 	if l.Recall != nil || l.Searcher == nil || l.Searcher.URL != "http://127.0.0.1:8080/library" || l.RecallLedger == "" {
 		t.Errorf("recall %v, searcher %+v, ledger %q", l.Recall, l.Searcher, l.RecallLedger)
+	}
+}
+
+// TestSearch_showsYourTrailAndTheJournalKeepsTheTurn: a second search on the same thing shows the
+// first one ahead of the library's hits, and the turn that carried a search is in the journal
+// (#1627).
+func TestSearch_showsYourTrailAndTheJournalKeepsTheTurn(t *testing.T) {
+	srv, _ := library(t, 0)
+	loop := newScriptedLoop(&scriptedClient{}, nil)
+	loop.Searcher = recall.New(srv.URL, "")
+	loop.Journal = journal.New(filepath.Join(t.TempDir(), journal.DirName))
+	first := loop.Search(context.Background(), "compaction threshold quarter")
+	if strings.Contains(first.Text, "## Your trail") {
+		t.Errorf("a first search has no trail: %q", first.Text)
+	}
+	send(t, loop, "why a quarter of the window?")
+	second := loop.Search(context.Background(), "compaction quarter again")
+	trail := strings.Index(second.Text, "## Your trail")
+	code := strings.Index(second.Text, "## Code")
+	if trail < 0 || code < trail || !strings.Contains(second.Text, "you searched: compaction threshold quarter") ||
+		!strings.Contains(second.Text, "you said: why a quarter of the window?") || !strings.Contains(second.Text, "led to: code:gordi/internal/runtime/compactbase.go:60") {
+		t.Errorf("second search:\n%s", second.Text)
+	}
+	if !strings.HasPrefix(second.Text, "# Search\n\nThe library's hits for the search \"compaction quarter again\".\n\n## Your trail") {
+		t.Errorf("the trail should sit under the heading:\n%s", second.Text)
+	}
+}
+
+func TestWithTrail_nothingFromTheLibrary(t *testing.T) {
+	got := withTrail("", "jobber", []journal.Step{{Kind: journal.LabelSearch, Text: "jobber dry run", Hits: []string{"note:x"}}})
+	if !strings.HasPrefix(got, "# Search\n\nYour own trail for the search \"jobber\"; the library found nothing.\n\n## Your trail\n\n- ") || !strings.Contains(got, "led to: note:x") {
+		t.Errorf("got %q", got)
+	}
+	if withTrail("card", "q", nil) != "card" {
+		t.Error("no trail leaves the card alone")
 	}
 }

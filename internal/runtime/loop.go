@@ -11,6 +11,7 @@ import (
 
 	"github.com/alixanderthegreat/gordi/internal/api"
 	gctx "github.com/alixanderthegreat/gordi/internal/context"
+	"github.com/alixanderthegreat/gordi/internal/journal"
 	"github.com/alixanderthegreat/gordi/internal/mcp"
 	"github.com/alixanderthegreat/gordi/internal/permissions"
 	"github.com/alixanderthegreat/gordi/internal/recall"
@@ -39,6 +40,7 @@ type ConversationLoop struct {
 	Recall       *recall.Recaller  // nil: no recall part on the cue card (GORDI_RECALL unset)
 	RecallLedger string            // where each lookup's hits are written down; "": nowhere
 	Searcher     *recall.Recaller  // the search box's; nil: no library to search
+	Journal      *journal.Journal  // Gordi's own record of turns, searches and hits (journal); nil: none kept
 
 	repeats      repeatGuard      // the same call giving the same result again (repeat.go)
 	shellNotes   []string         // ! commands since the last message (shell_notes.go)
@@ -82,6 +84,7 @@ func NewConversationLoop(cfg *Config, client api.APIClient) *ConversationLoop {
 	}
 	if loop.Recall != nil || loop.Searcher != nil {
 		loop.RecallLedger = recallLedger()
+		loop.Journal = gordiJournal()
 	}
 	return loop
 }

@@ -1,3 +1,7 @@
 # build output
 /bin/
 /gordi
+
+# a local workspace for co-developing gordian-db (greatproject #1627)
+/go.work
+/go.work.sum

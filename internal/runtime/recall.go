@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alixanderthegreat/gordi/internal/journal"
 	"github.com/alixanderthegreat/gordi/internal/paths"
 	"github.com/alixanderthegreat/gordi/internal/recall"
 )
@@ -60,14 +61,64 @@ func (loop *ConversationLoop) Search(ctx context.Context, query string) recall.R
 	}
 	s := *loop.Searcher // a copy: a search may run while a turn's lookup does
 	s.Exclude = LibrarySessionID(session)
+	trail, _ := loop.Journal.Trail(query, trailSteps) // your own trail first; a busy journal is no trail
 	res := s.Search(ctx, query)
-	e := recall.EntryOf(time.Now(), session, s.Repo, query, res)
+	res.Text = withTrail(res.Text, query, trail)
+	now := time.Now()
+	e := recall.EntryOf(now, session, s.Repo, query, res)
 	e.Search = true
 	_ = recall.Append(loop.RecallLedger, e)
+	_ = loop.Journal.RecordSearch(journal.Search{At: now, Session: session, Query: query, Hits: hitIDs(res)})
 	loop.searchMu.Lock()
 	loop.searched = res
 	loop.searchMu.Unlock()
 	return res
+}
+
+// trailSteps is how many of your own past searches and turns a search shows.
+const trailSteps = 3
+
+// hitIDs is the IDs of the hits on res's card.
+func hitIDs(res recall.Result) []string {
+	out := make([]string, 0, len(res.Hits))
+	for _, h := range res.Hits {
+		out = append(out, h.ID)
+	}
+	return out
+}
+
+// withTrail puts your own trail - what you searched and said before on this, and what came up -
+// ahead of the library's hits on a search's card.
+func withTrail(card, query string, steps []journal.Step) string {
+	if len(steps) == 0 {
+		return card
+	}
+	var b strings.Builder
+	b.WriteString("## Your trail\n\n")
+	for _, s := range steps {
+		verb := "you searched"
+		if s.Kind == journal.LabelTurn {
+			verb = "you said"
+		}
+		text := strings.Join(strings.Fields(s.Text), " ")
+		if r := []rune(text); len(r) > 160 {
+			text = string(r[:160]) + "…"
+		}
+		fmt.Fprintf(&b, "- %s, %s: %s\n", s.At.Local().Format("2006-01-02"), verb, text)
+		if len(s.Hits) > 0 {
+			hits := s.Hits
+			if len(hits) > 4 {
+				hits = hits[:4]
+			}
+			fmt.Fprintf(&b, "  led to: %s\n", strings.Join(hits, ", "))
+		}
+	}
+	trail := strings.TrimRight(b.String(), "\n")
+	if card == "" {
+		return "# Search\n\nYour own trail for the search \"" + strings.Join(strings.Fields(query), " ") + "\"; the library found nothing.\n\n" + trail
+	}
+	head, rest, _ := strings.Cut(card, "\n\n## ")
+	return head + "\n\n" + trail + "\n\n## " + rest
 }
 
 // takeSearched is the search waiting for the next message, once.
@@ -80,6 +131,15 @@ func (loop *ConversationLoop) takeSearched() recall.Result {
 }
 
 var errNoLibrary = errors.New("no library to search: set library_url, or a base_url on the library's host")
+
+// gordiJournal is the journal in the state directory, or nil without a home.
+func gordiJournal() *journal.Journal {
+	dir := paths.StateDir()
+	if dir == "" {
+		return nil
+	}
+	return journal.New(filepath.Join(dir, journal.DirName))
+}
 
 // recallLedger is where each lookup is written down (recall.LedgerName in the state directory), or
 // "" when there's no home to put it in.
@@ -94,22 +154,25 @@ func recallLedger() string {
 // prepareRecall looks userText up, keeping the result for appendUserMessage and the cue card.
 func (loop *ConversationLoop) prepareRecall(ctx context.Context, userText string) {
 	loop.recalled = recall.Result{}
+	session := ""
+	if loop.Session != nil {
+		session = loop.Session.ID
+	}
 	if s := loop.takeSearched(); s.Text != "" {
 		// What the search box found, and the person saw, is this turn's card.
 		loop.recalled = s
 		loop.lastRecall = recallStats{CodeHits: s.CodeHits, SessionHits: s.SessionHits, ShelfHits: s.ShelfHits, Tokens: len(s.Text) / charsPerToken, Elapsed: s.Elapsed, Err: s.Err, Searched: true}
+		_ = loop.Journal.RecordTurn(journal.Turn{At: time.Now(), Session: session, Message: userText, Hits: hitIDs(s), Searched: s.Query})
 		return
 	}
 	if loop.Recall == nil {
+		_ = loop.Journal.RecordTurn(journal.Turn{At: time.Now(), Session: session, Message: userText})
 		return
 	}
-	session := ""
-	if loop.Session != nil {
-		session = loop.Session.ID
-		loop.Recall.Exclude = LibrarySessionID(session) // this session is in the history already
-	}
+	loop.Recall.Exclude = LibrarySessionID(session) // this session is in the history already
 	loop.recalled = loop.Recall.Card(ctx, userText, loop.lastReplyText())
 	_ = recall.Append(loop.RecallLedger, recall.EntryOf(time.Now(), session, loop.Recall.Repo, userText, loop.recalled)) // a ledger that can't be written never holds a turn up
+	_ = loop.Journal.RecordTurn(journal.Turn{At: time.Now(), Session: session, Message: userText, Query: loop.recalled.Query, Hits: hitIDs(loop.recalled)})
 	loop.lastRecall = recallStats{CodeHits: loop.recalled.CodeHits, SessionHits: loop.recalled.SessionHits, Tokens: len(loop.recalled.Text) / charsPerToken, Elapsed: loop.recalled.Elapsed, Err: loop.recalled.Err, Nothing: loop.recalled.Query == ""}
 }
 
