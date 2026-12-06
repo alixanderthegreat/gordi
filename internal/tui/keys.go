@@ -27,6 +27,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if msg.Type == tea.KeyTab && m.textarea.Value() == "" && m.suggest.text != "" {
 			return m.takeSuggestion(), nil
 		}
+		if msg.Type == tea.KeyTab {
+			if taken, ok := m.takePalette(); ok {
+				return taken, nil
+			}
+		}
 	}
 	// Shift+Tab cycles the permission mode on every screen but the API key entry.
 	if msg.Type == tea.KeyShiftTab && m.state != stateLoginAPIKey {
