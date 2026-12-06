@@ -25,7 +25,8 @@ const (
 	LabelTurn   = "turn"
 	LabelSearch = "search"
 	LabelHit    = "hit"
-	LabelTold   = "told" // something the person told the library with "+"
+	LabelTold   = "told"  // something the person told the library with "+"
+	LabelWrote  = "wrote" // a free write (".") into the conversation, no model called
 
 	EdgeFound    = "found"    // search -> hit: what the search box showed
 	EdgeCarried  = "carried"  // turn -> hit: on the card that went with the message
@@ -114,6 +115,26 @@ func (j *Journal) RecordTold(t Told) error {
 	return j.with(func(g *gordian.Graph) error {
 		_, err := g.AddIndexedNode(LabelTold, map[string]any{
 			"session": t.Session, "at": t.At.UTC().Format(time.RFC3339Nano), "kind": t.Kind, "title": t.Title, "text": t.Text,
+		}, "session")
+		return err
+	})
+}
+
+// Wrote is a free write: what the person wrote into the conversation without calling the model.
+type Wrote struct {
+	At      time.Time
+	Session string
+	Text    string
+}
+
+// RecordWrote writes a free write.
+func (j *Journal) RecordWrote(w Wrote) error {
+	if j == nil {
+		return nil
+	}
+	return j.with(func(g *gordian.Graph) error {
+		_, err := g.AddIndexedNode(LabelWrote, map[string]any{
+			"session": w.Session, "at": w.At.UTC().Format(time.RFC3339Nano), "text": w.Text,
 		}, "session")
 		return err
 	})
@@ -223,7 +244,7 @@ func (j *Journal) Trail(query string, limit int) ([]Step, error) {
 	}
 	var steps []Step
 	err := j.with(func(g *gordian.Graph) error {
-		for _, label := range []string{LabelSearch, LabelTurn, LabelTold} {
+		for _, label := range []string{LabelSearch, LabelTurn, LabelTold, LabelWrote} {
 			nodes, err := g.AllNodes(label)
 			if err != nil {
 				return err
@@ -233,7 +254,7 @@ func (j *Journal) Trail(query string, limit int) ([]Step, error) {
 				switch label {
 				case LabelTurn:
 					text = str(n.Props, "message")
-				case LabelTold:
+				case LabelTold, LabelWrote:
 					text = str(n.Props, "text")
 				}
 				score := shared(words, Words(text))

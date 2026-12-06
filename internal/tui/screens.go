@@ -191,6 +191,7 @@ var helpKeys = []helpSection{
 		{"text, or ?text", "search the library first: no model; the hits go with your next > message"},
 		{">text", "send to the model; after a search, Tab takes the drafted brief"},
 		{"+text, +file", "tell the library: a note, a .md file as a note, a .txt file as a book"},
+		{".text", "free writing: into the conversation as your words, no model called; the next > message carries it"},
 		{"Ctrl+U", "clear the input"},
 		{"↑ / ↓", "input history, from the top row"},
 		{"Tab", "take the suggested next message"},

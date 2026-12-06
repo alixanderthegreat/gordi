@@ -187,3 +187,30 @@ func TestPlusTells(t *testing.T) {
 		t.Errorf("refusal %q", v)
 	}
 }
+
+// TestDotWrites: ". text" goes into the conversation as the user's words with no turn started;
+// "./script" and "..." are searches, not writes.
+func TestDotWrites(t *testing.T) {
+	for in, kind := range map[string]string{". a thought": "write", "./run.sh": "search", "... and then": "search"} {
+		if k, _ := route(in); k != kind {
+			t.Errorf("route(%q) = %s, want %s", in, k, kind)
+		}
+	}
+	m := readyModel(t)
+	m.textarea.SetValue(". the reader is the last kronk")
+	next, cmd := m.handleSubmit()
+	m = next.(Model)
+	if cmd != nil || m.state != stateInput || len(m.loop.Session.Messages) != 1 {
+		t.Fatalf("cmd %v, state %v, messages %d", cmd != nil, m.state, len(m.loop.Session.Messages))
+	}
+	if v := plain(m.md.expand(m.viewBuf, 120)); !strings.Contains(v, "the reader is the last kronk") || !strings.Contains(v, "no model called") {
+		t.Errorf("view %q", v)
+	}
+	if plain(m.renderInputArea()) == "" {
+		t.Error("no input area")
+	}
+	m.textarea.SetValue(". x")
+	if !strings.HasPrefix(plain(m.renderInputArea()), "· ") {
+		t.Errorf("prompt %q", plain(m.renderInputArea()))
+	}
+}
