@@ -60,7 +60,7 @@ func (m Model) showSuggestion(msg suggestionMsg) Model {
 		return m
 	}
 	m.suggest.search = msg.search // "?" offers it whatever's typed
-	if m.textarea.Value() != "" {
+	if m.textarea.Value() != "" || m.mode != "" {
 		return m
 	}
 	ok, probe := suggestionAllowed(msg.text)
@@ -77,8 +77,7 @@ func (m Model) showSuggestion(msg suggestionMsg) Model {
 
 // takeSuggestion is Tab on an empty input with a suggestion showing: it goes into the box.
 func (m Model) takeSuggestion() Model {
-	m.textarea.SetValue(chatMark + " " + m.suggest.text)
-	m.textarea.CursorEnd()
+	m = m.setInput(chatMark + " " + m.suggest.text)
 	m.suggest.taken = true
 	m.textarea.Placeholder = inputPlaceholder
 	return m

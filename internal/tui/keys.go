@@ -24,7 +24,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return next, cmd
 			}
 		}
-		if msg.Type == tea.KeyTab && m.textarea.Value() == "" && m.suggest.text != "" {
+		if msg.Type == tea.KeyTab && m.textarea.Value() == "" && m.mode == "" && m.suggest.text != "" {
 			return m.takeSuggestion(), nil
 		}
 		if msg.Type == tea.KeyTab {
@@ -70,11 +70,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleBusyKey(msg tea.KeyMsg) (next tea.Model, cmd tea.Cmd, done bool) {
 	switch {
 	case isSendKey(msg):
-		text := strings.TrimSpace(m.textarea.Value())
-		if text == "" {
+		text := strings.TrimSpace(m.input())
+		if text == "" || text == m.mode {
 			return m, nil, true
 		}
-		m.textarea.Reset()
+		m = m.clearInput()
 		m.history.Push(text)
 		m.history.Reset()
 		kind, rest := route(text)
@@ -140,21 +140,24 @@ func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	case msg.Type == tea.KeyUp:
 		if m.history.Navigating() || m.cursorOnTopRow() {
-			m.textarea.SetValue(m.history.Prev(m.textarea.Value()))
+			m = m.setInput(m.history.Prev(m.input()))
 			return m, nil
 		}
 		m.textarea, cmd = m.textarea.Update(msg)
 		return m, cmd
 	case msg.Type == tea.KeyDown:
 		if m.history.Navigating() {
-			m.textarea.SetValue(m.history.Next())
+			m = m.setInput(m.history.Next())
 			return m, nil
 		}
 		m.textarea, cmd = m.textarea.Update(msg) // moves the cursor; never wipes the input
 		return m, cmd
 	case msg.Type == tea.KeyCtrlU:
-		m.textarea.Reset()
+		m = m.clearInput()
 		m.history.Reset()
+		return m, nil
+	case msg.Type == tea.KeyBackspace && m.mode != "" && m.textarea.Value() == "":
+		m.mode = "" // out of the mode, back to search
 		return m, nil
 	case msg.Type == tea.KeyPgUp, msg.Type == tea.KeyPgDown:
 		m.viewport, cmd = m.viewport.Update(msg)
@@ -167,6 +170,7 @@ func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		msg.Runes = []rune(steadyText(string(msg.Runes)))
 	}
 	m.textarea, cmd = m.textarea.Update(msg)
+	m = m.takeMode()
 	if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 0 && msg.Runes[len(msg.Runes)-1] == ':' {
 		m.resolveShortcode()
 	}

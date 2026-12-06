@@ -122,10 +122,10 @@ func TestBriefIsGhostTextForTheModel(t *testing.T) {
 		t.Errorf("placeholder %q", m.textarea.Placeholder)
 	}
 	m = m.takeSuggestion()
-	if m.textarea.Value() != "> why does run retry twice?" {
+	if m.input() != "> why does run retry twice?" || m.textarea.Value() != "why does run retry twice?" {
 		t.Errorf("taken %q", m.textarea.Value())
 	}
-	if k, _ := route(m.textarea.Value()); k != "chat" {
+	if k, _ := route(m.input()); k != "chat" {
 		t.Error("a taken brief should go to the model")
 	}
 }
@@ -209,8 +209,8 @@ func TestDotWrites(t *testing.T) {
 	if plain(m.renderInputArea()) == "" {
 		t.Error("no input area")
 	}
-	m.textarea.SetValue(". x")
-	if !strings.HasPrefix(plain(m.renderInputArea()), "· ") {
+	m = m.setInput(". x")
+	if got := plain(m.renderInputArea()); !strings.HasPrefix(got, ". ") || strings.Count(strings.SplitN(got, "\n", 2)[0], ".") != 1 {
 		t.Errorf("prompt %q", plain(m.renderInputArea()))
 	}
 }

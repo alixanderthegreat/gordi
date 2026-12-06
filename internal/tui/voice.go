@@ -109,14 +109,15 @@ func (m Model) handleVoiceMsg(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.viewBuf += renderBlock(warnStyle, "Voice: no speech heard")
 			m = m.refreshViewport()
 		default:
-			draft := strings.TrimRight(m.textarea.Value(), " ")
-			if draft != "" {
+			draft := strings.TrimRight(m.input(), " ")
+			if draft != "" && draft != m.mode {
 				draft += " "
-			} else {
+			} else if draft == "" {
 				draft = chatMark + " " // speech is for the model, not a search
+			} else {
+				draft = m.input() // the mode's mark, the text to follow it
 			}
-			m.textarea.SetValue(draft + msg.text)
-			m.textarea.CursorEnd()
+			m = m.setInput(draft + msg.text)
 			m.voice.draftSpoken = true
 		}
 		return m, nil, true
