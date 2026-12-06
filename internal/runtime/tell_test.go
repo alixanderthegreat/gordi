@@ -148,3 +148,18 @@ func TestUntell(t *testing.T) {
 		t.Errorf("refusal: %v", err)
 	}
 }
+
+// TestSaidLine: the tell shows the line that says what was saved, not the client's later lines
+// (the notes linked to but not written yet).
+func TestSaidLine(t *testing.T) {
+	out := "a-note: written, committed, pushed, indexed - 14 notes.\nLinked to but not written yet: x, y\n"
+	if got := saidLine(out); got != "a-note: written, committed, pushed, indexed - 14 notes." {
+		t.Errorf("said %q", got)
+	}
+	if got := saidLine("a-note: removed, committed, pushed, indexed - 13 notes.\n"); !strings.Contains(got, "removed") {
+		t.Errorf("rm said %q", got)
+	}
+	if got := saidLine("committing\nnote added: some-note\n"); got != "note added: some-note" {
+		t.Errorf("fallback said %q", got)
+	}
+}

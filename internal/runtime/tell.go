@@ -78,7 +78,7 @@ func (loop *ConversationLoop) Tell(ctx context.Context, input string) (string, e
 	ctx, cancel := context.WithTimeout(ctx, tellTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, cli, args...).CombinedOutput()
-	said := lastLine(string(out))
+	said := saidLine(string(out))
 	if err != nil {
 		if said == "" {
 			said = err.Error()
@@ -111,7 +111,7 @@ func (loop *ConversationLoop) Untell(ctx context.Context, note string) (string, 
 	ctx, cancel := context.WithTimeout(ctx, tellTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, cli, "note", "rm", note).CombinedOutput()
-	said := lastLine(string(out))
+	said := saidLine(string(out))
 	if err != nil {
 		if said == "" {
 			said = err.Error()
@@ -159,6 +159,21 @@ func tellTitle(text string) string {
 		s = s[:i]
 	}
 	return strings.TrimRight(s, " ,.;:") + "…"
+}
+
+// saidLine is what the client says it did: its "NAME: written, committed, pushed, indexed" line
+// (or "removed", or a book's "added"), else its last line. The client may print more after it, such
+// as the notes linked to but not written yet, which isn't what this tell did.
+func saidLine(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		t := strings.TrimSpace(line)
+		for _, did := range []string{": written, committed", ": removed, committed", "Committed ", "Wrote, committed"} {
+			if strings.Contains(t, did) {
+				return t
+			}
+		}
+	}
+	return lastLine(s)
 }
 
 func lastLine(s string) string {
