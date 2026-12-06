@@ -104,7 +104,8 @@ func (m Model) withPalette(line string) string {
 	if g == "" {
 		return line
 	}
-	head := ansi.Truncate(line, ansi.StringWidth(m.textarea.Value())+1, "") // the mark and the cursor
+	// The input's own prompt ("┃ "), the mark, and the cursor's cell.
+	head := ansi.Truncate(line, ansi.StringWidth(m.textarea.Prompt)+ansi.StringWidth(m.textarea.Value())+1, "")
 	room := max(m.textarea.Width()-ansi.StringWidth(head), 0)
 	return head + ansi.Truncate(statusStyle.Render(g+"   ⇥ Tab"), room, "…")
 }
