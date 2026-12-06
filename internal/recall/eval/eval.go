@@ -6,7 +6,9 @@
 //   - recall@card: of the labelled hits, the share that made it onto the card, averaged over the
 //     turns that have some; and how often a card held at least one;
 //   - tokens a turn: what the card cost, on every turn, and on the turns that needed nothing;
-//   - abstain: of the turns that needed nothing, the share that got no card.
+//   - abstain: of the turns that needed nothing, the share that got no card;
+//   - precision: of what a card held, the share that was labelled - how much of it was signal.
+//     Every hit on a card for a turn that needed nothing is noise.
 //
 // It also counts echoes, hits from the very session the turn was sent in that weren't labelled,
 // which only repeat what the model has already read. Scoring is pure: it takes the cards as given, so a set can be scored
@@ -66,6 +68,7 @@ type Result struct {
 	Case   Case
 	Card   Card
 	Found  int // labelled hits on the card
+	Useful int // the card's hits that are labelled (a want can match more than one hit)
 	Echoes int // hits from the case's own session
 	Missed bool
 }
@@ -100,6 +103,11 @@ func Score(cases []Case, cards []Card) []Result {
 					r.Found++
 					break
 				}
+			}
+		}
+		for _, h := range card.Hits {
+			if wanted(h, c.Want) {
+				r.Useful++
 			}
 		}
 		if c.Session != "" {
@@ -137,13 +145,15 @@ type Summary struct {
 	Abstain      float64 `json:"abstain"`        // share of Quiet given no card
 	QuietTokens  float64 `json:"quiet_tokens"`   // mean card tokens over Quiet
 	EchoCards    float64 `json:"echo_cards"`     // share of all cases whose card held their own session
+	Carded       int     `json:"carded"`         // cases whose card held any hit
+	Precision    float64 `json:"precision"`      // mean share of a card's hits that were labelled, over Carded
 	Failed       int     `json:"failed"`         // cards the library answered in part or not at all
 }
 
 // Summarize sums results up.
 func Summarize(rs []Result) Summary {
 	var s Summary
-	var recall, any, tokens, quietTokens float64
+	var recall, any, tokens, quietTokens, precision float64
 	var abstained, echoed int
 	for _, r := range rs {
 		s.Cases++
@@ -154,6 +164,10 @@ func Summarize(rs []Result) Summary {
 		}
 		if r.Card.Failed {
 			s.Failed++
+		}
+		if n := len(r.Card.Hits); n > 0 {
+			s.Carded++
+			precision += float64(r.Useful) / float64(n)
 		}
 		if r.Abstains() {
 			s.Quiet++
@@ -175,6 +189,7 @@ func Summarize(rs []Result) Summary {
 	s.Abstain = ratio(float64(abstained), s.Quiet)
 	s.QuietTokens = ratio(quietTokens, s.Quiet)
 	s.EchoCards = ratio(float64(echoed), s.Cases)
+	s.Precision = ratio(precision, s.Carded)
 	return s
 }
 
@@ -201,11 +216,11 @@ func ByKind(rs []Result) map[string]Summary {
 // Write prints the summary, then a line for each kind, as a plain table.
 func Write(w io.Writer, rs []Result) {
 	line := func(name string, s Summary) {
-		fmt.Fprintf(w, "%-12s %5d %8s %8s %8s %9s %8s %7s\n", name, s.Cases,
-			pct(s.RecallAtCard, s.Needing), pct(s.AnyOnCard, s.Needing), fmt.Sprintf("%.0f", s.Tokens),
+		fmt.Fprintf(w, "%-12s %5d %8s %8s %9s %8s %9s %8s %7s\n", name, s.Cases,
+			pct(s.RecallAtCard, s.Needing), pct(s.AnyOnCard, s.Needing), pct(s.Precision, s.Carded), fmt.Sprintf("%.0f", s.Tokens),
 			pct(s.Abstain, s.Quiet), fmt.Sprintf("%.0f", s.QuietTokens), pct(s.EchoCards, s.Cases))
 	}
-	fmt.Fprintf(w, "%-12s %5s %8s %8s %8s %9s %8s %7s\n", "kind", "cases", "recall", "any", "tokens", "abstain", "quiet-t", "echo")
+	fmt.Fprintf(w, "%-12s %5s %8s %8s %9s %8s %9s %8s %7s\n", "kind", "cases", "recall", "any", "precision", "tokens", "abstain", "quiet-t", "echo")
 	line("all", Summarize(rs))
 	kinds := ByKind(rs)
 	names := make([]string, 0, len(kinds))

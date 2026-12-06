@@ -1,6 +1,6 @@
 // recall-eval scores Gordi's recall against a labelled set (greatproject #1623).
 //
-//	recall-eval -set cases.jsonl [-library URL] [-cards out.jsonl] [-json]
+//	recall-eval -set cases.jsonl [-library URL] [-search] [-cards out.jsonl] [-json]
 //	recall-eval -set cases.jsonl -score cards.jsonl [-json]
 //
 // The first form sends each case's message through recall as Gordi would, against the library at
@@ -39,6 +39,7 @@ func run(args []string, out io.Writer) error {
 	cardsOut := fs.String("cards", "", "write each card here, one JSON line a case")
 	score := fs.String("score", "", "score these cards instead of asking the library")
 	asJSON := fs.Bool("json", false, "print the summary as JSON")
+	search := fs.Bool("search", false, "replay as the search box does (code, sessions, docs, books and notes; the message as typed), not the card")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -64,7 +65,7 @@ func run(args []string, out io.Writer) error {
 		if *library == "" {
 			return fmt.Errorf("no library: -library or GORDI_LIBRARY_URL")
 		}
-		cards = ask(context.Background(), *library, cases)
+		cards = ask(context.Background(), *library, cases, *search)
 		if *cardsOut != "" {
 			if err := writeCards(*cardsOut, cards); err != nil {
 				return err
@@ -97,7 +98,7 @@ func readCases(path string) ([]eval.Case, error) {
 // ask makes each case's card the way Gordi does: the message after the reply before it, the
 // case's own session left out, past sessions held to before the case. One at a time, so the library isn't asked
 // for more than a person would.
-func ask(ctx context.Context, library string, cases []eval.Case) []eval.Card {
+func ask(ctx context.Context, library string, cases []eval.Case, search bool) []eval.Card {
 	cards := make([]eval.Card, 0, len(cases))
 	for _, c := range cases {
 		r := recall.New(library, "")
@@ -105,7 +106,12 @@ func ask(ctx context.Context, library string, cases []eval.Case) []eval.Card {
 		r.Exclude = c.Session
 		r.Until = c.At               // what was said after the turn wasn't there to find
 		r.Timeout = 30 * time.Second // a cold embedder is slow; a turn would give up sooner, a score shouldn't
-		res := r.Card(ctx, c.Message, c.Prev)
+		var res recall.Result
+		if search {
+			res = r.Search(ctx, c.Message)
+		} else {
+			res = r.Card(ctx, c.Message, c.Prev)
+		}
 		card := eval.Card{ID: c.ID, Chars: len(res.Text), Failed: res.Err != nil}
 		for _, h := range res.Hits {
 			card.Hits = append(card.Hits, h.ID)
