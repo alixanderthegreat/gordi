@@ -75,3 +75,24 @@ func TestBashKeepsNoRTKCopies(t *testing.T) {
 		t.Errorf("got %q, want RTK_RECALL=0 and RTK_TELEMETRY_DISABLED=1", out)
 	}
 }
+
+// TestUncompressed: a command with find in it never goes through rtk, whatever comes before it;
+// a word that merely contains "find" does.
+func TestUncompressed(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"find . -name x.go":                       true,
+		"ls -la /tmp; find ~ -maxdepth 3 -name y": true,
+		"cd repo && find . -type d | head":        true,
+		"(find /a -name z)":                       true,
+		"git status":                              false,
+		"grep -rn findings .":                     false,
+		"go test ./... -run TestFindLast":         false,
+	} {
+		if got := uncompressed(cmd); got != want {
+			t.Errorf("uncompressed(%q) = %v, want %v", cmd, got, want)
+		}
+	}
+	if got, ok := CompressCommand("find / -maxdepth 2 -name nothing"); ok || got != "find / -maxdepth 2 -name nothing" {
+		t.Errorf("CompressCommand rewrote a find: %q, %v", got, ok)
+	}
+}
