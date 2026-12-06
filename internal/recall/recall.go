@@ -33,8 +33,11 @@ const (
 	DefaultShelfHits   = 3    // books and notes, in a search from the search box
 	DefaultDocHits     = 3    // sections of the repos' docs, in a search from the search box
 	DefaultSearchChars = 5600 // a search asked for is read whole, so it gets more room than a card
-	// DefaultRerankFloor: on the recall set a 0.7 floor kept recall and doubled precision (#1633).
+	// DefaultRerankFloor: on the recall set a 0.7 floor took precision from 2% to 5% and tokens from 716
+	// to 240 for 3 points of recall; lower floors (0.5, 0.3) won no recall back (#1633).
 	DefaultRerankFloor = 0.7
+	// DefaultRerankBookFloor is the floor for books and notes (RerankBookFloor); 0: RerankFloor.
+	DefaultRerankBookFloor = 0.0
 	// DefaultRerankTimeout: the reranker reads a search's ~20 candidates in about a second, and may first
 	// have to start (2 s).
 	DefaultRerankTimeout = 8 * time.Second
@@ -65,8 +68,11 @@ type Recaller struct {
 	// RerankFloor, when above 0, has a search's candidates read by the library's reranker (POST /rerank,
 	// greatproject #1633) and keeps those it scores at least this relevant, in place of the score rules.
 	// A reranker that doesn't answer leaves the score rules in charge.
-	RerankFloor   float64
-	RerankTimeout time.Duration
+	RerankFloor float64
+	// RerankBookFloor is the floor for books and notes; 0 means RerankFloor. A book's passage is a cut
+	// from the middle of a long text, so the reranker scores a useful one lower than a function or a note.
+	RerankBookFloor float64
+	RerankTimeout   time.Duration
 }
 
 // sessionAsk is how many session hits to ask for per one wanted, so that enough are left after

@@ -2,13 +2,14 @@ package recall
 
 import (
 	"context"
+	"sort"
 	"strings"
 )
 
 // rerank has the library's reranker (POST /rerank, greatproject #1633) read q with each candidate and
-// keeps those it scores at least RerankFloor, at most the usual count of each kind, in the order they
-// came. Similarity scores can't tell a useful passage from one that only shares the subject; a
-// reranker reads the query and the passage together. ok is false when the reranker didn't answer:
+// keeps those it scores at least RerankFloor (books and notes: RerankBookFloor), the best-scored
+// first, at most the usual count of each kind. Similarity scores can't tell a useful passage from one
+// that only shares the subject; a reranker reads the query and the passage together. ok is false when the reranker didn't answer:
 // the candidates come back as they were, for the score rules.
 func (r *Recaller) rerank(ctx context.Context, q string, code []CodeHit, sessions []SessionHit, docs []CodeHit, books []ShelfHit) ([]CodeHit, []SessionHit, []CodeHit, []ShelfHit, bool) {
 	var passages []string
@@ -38,35 +39,41 @@ func (r *Recaller) rerank(ctx context.Context, q string, code []CodeHit, session
 		return code, sessions, docs, books, false
 	}
 	scores := out.Scores
-	keep := func(i int) bool { return scores[i] >= r.RerankFloor }
-	i := 0
-	var kc []CodeHit
-	for _, h := range code {
-		if keep(i) && len(kc) < r.CodeHits {
-			kc = append(kc, h)
+	bookFloor := r.RerankBookFloor
+	if bookFloor <= 0 {
+		bookFloor = r.RerankFloor
+	}
+	at := 0
+	pick := func(n int, floor float64, max int) []int { // the best-scored of the next n, at least floor
+		var idx []int
+		for i := 0; i < n; i++ {
+			if scores[at+i] >= floor {
+				idx = append(idx, i)
+			}
 		}
-		i++
+		base := at
+		sort.SliceStable(idx, func(a, b int) bool { return scores[base+idx[a]] > scores[base+idx[b]] })
+		if max >= 0 && len(idx) > max {
+			idx = idx[:max]
+		}
+		at += n
+		return idx
+	}
+	var kc []CodeHit
+	for _, i := range pick(len(code), r.RerankFloor, r.CodeHits) {
+		kc = append(kc, code[i])
 	}
 	var ks []SessionHit
-	for _, h := range sessions {
-		if keep(i) && len(ks) < r.SessionHits {
-			ks = append(ks, h)
-		}
-		i++
+	for _, i := range pick(len(sessions), r.RerankFloor, r.SessionHits) {
+		ks = append(ks, sessions[i])
 	}
 	var kd []CodeHit
-	for _, h := range docs {
-		if keep(i) && len(kd) < r.DocHits {
-			kd = append(kd, h)
-		}
-		i++
+	for _, i := range pick(len(docs), r.RerankFloor, r.DocHits) {
+		kd = append(kd, docs[i])
 	}
 	var kb []ShelfHit
-	for _, h := range books {
-		if keep(i) {
-			kb = append(kb, h)
-		}
-		i++
+	for _, i := range pick(len(books), bookFloor, -1) { // the caller caps books
+		kb = append(kb, books[i])
 	}
 	return kc, ks, kd, kb, true
 }
