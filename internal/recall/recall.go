@@ -493,3 +493,30 @@ func (r *Recaller) clip(text string) string {
 	runes := []rune(s)
 	return strings.TrimSpace(string(runes[:r.HitChars])) + "…"
 }
+
+// NoteSummary is one note as the library lists it (GET /notes): a stub is a note other notes link
+// to that nobody has written yet.
+type NoteSummary struct {
+	Name, Title, Source, Status, Created string
+	Tags                                 []string
+	Stub                                 bool
+}
+
+// Notes is the library's notes, written and stubs (greatproject #1645).
+func (r *Recaller) Notes(ctx context.Context) ([]NoteSummary, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.URL+"/notes", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Client", clientName)
+	resp, err := r.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("library: GET /notes: %s", resp.Status)
+	}
+	var out []NoteSummary
+	return out, json.NewDecoder(resp.Body).Decode(&out)
+}

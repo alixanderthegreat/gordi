@@ -166,7 +166,7 @@ var helpCommands = []helpSection{
 		{"/model", "pick the model from a list"},
 		{"/status", "provider, model, session and mode"},
 		{"/cost", "tokens used so far"},
-		{"/card", "what this session's prompt is made of"},
+		{"/card, /brain", "this session's prompt; what Gordi knows, to curate"},
 	}},
 	{"Settings", [][2]string{
 		{"/config [key [value]]", "show the settings, one, or change one"},
