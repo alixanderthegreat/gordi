@@ -520,7 +520,7 @@ func (m Model) renderInputArea() string {
 	}
 	for i := range lines {
 		if i == 0 {
-			lines[i] = prompt + lines[i]
+			lines[i] = prompt + m.withPalette(lines[i])
 		} else {
 			lines[i] = "  " + lines[i]
 		}

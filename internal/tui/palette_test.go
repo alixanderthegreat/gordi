@@ -1,0 +1,79 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/api"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func TestLastShellLine(t *testing.T) {
+	reply := "Run this first:\n\n```\n! ssh core 'deploy one'\n```\n\nthen\n\n    ! ssh core 'deploy two'\n\n!important isn't a command? it is: the last line wins.\n"
+	if got := lastShellLine(reply); got != "important isn't a command? it is: the last line wins." {
+		t.Errorf("got %q", got)
+	}
+	if got := lastShellLine("```\n! ssh core 'deploy one'\n```\nno more"); got != "ssh core 'deploy one'" {
+		t.Errorf("got %q", got)
+	}
+	if lastShellLine("nothing to run") != "" || lastShellLine("!\n! ") != "" {
+		t.Error("no command, no candidate")
+	}
+}
+
+// TestPalette: each mark typed alone shows its mode's candidate; Tab takes it after the mark.
+func TestPalette(t *testing.T) {
+	m := readyModel(t)
+	m.loop.Session.Messages = append(m.loop.Session.Messages, api.Message{Role: "assistant", Content: []api.ContentBlock{{Type: "text", Text: "Merged. To deploy:\n\n```\n! ssh core 'scripts/deploy.sh worker'\n```"}}})
+	m.history.Push("/compact")
+	m.history.Push("jobber dry run")
+	m.history.Push("> hello")
+	m.suggest.text = "check the worker's log"
+
+	for mark, want := range map[string]string{
+		"!": "ssh core 'scripts/deploy.sh worker'",
+		"/": "compact",
+		"?": "jobber dry run",
+		">": "check the worker's log",
+	} {
+		m.textarea.SetValue(mark)
+		if got := m.paletteGhost(); got != want {
+			t.Errorf("%s: ghost %q, want %q", mark, got, want)
+		}
+		if area := plain(m.renderInputArea()); !strings.Contains(area, want) || !strings.Contains(area, "⇥ Tab") {
+			t.Errorf("%s: input area %q lacks the ghost", mark, area)
+		}
+	}
+
+	m.textarea.SetValue("!")
+	mm, _ := m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
+	if got := mm.(Model).textarea.Value(); got != "!ssh core 'scripts/deploy.sh worker'" {
+		t.Errorf("Tab on !: %q", got)
+	}
+	m.textarea.SetValue("?")
+	mm, _ = m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
+	if got := mm.(Model).textarea.Value(); got != "? jobber dry run" {
+		t.Errorf("Tab on ?: %q", got)
+	}
+	m.textarea.SetValue(">")
+	mm, _ = m.handleKey(tea.KeyMsg{Type: tea.KeyTab})
+	if got := mm.(Model); got.textarea.Value() != "> check the worker's log" || !got.suggest.taken {
+		t.Errorf("Tab on >: %q, taken %v", got.textarea.Value(), got.suggest.taken)
+	}
+}
+
+// TestPalette_onlyALoneMark: with more than the mark typed, or nothing to offer, there's no ghost.
+func TestPalette_onlyALoneMark(t *testing.T) {
+	m := readyModel(t)
+	m.history.Push("!ls")
+	for _, v := range []string{"!l", "", "x", "/"} {
+		m.textarea.SetValue(v)
+		if g := m.paletteGhost(); g != "" {
+			t.Errorf("%q: ghost %q", v, g)
+		}
+	}
+	m.textarea.SetValue("!")
+	if g := m.paletteGhost(); g != "ls" {
+		t.Errorf("! with no reply falls back to the last command run: %q", g)
+	}
+}

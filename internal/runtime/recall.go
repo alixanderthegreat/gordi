@@ -219,6 +219,9 @@ func LibrarySessionID(id string) string {
 	return "claw-code-go:" + id
 }
 
+// LastReply is the text of the model's last reply: what the input's palette offers commands from.
+func (loop *ConversationLoop) LastReply() string { return loop.lastReplyText() }
+
 // lastReplyText is the text of the model's last reply, what the next message answers; empty at
 // the start of a session.
 func (loop *ConversationLoop) lastReplyText() string {
