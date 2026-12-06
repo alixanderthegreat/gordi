@@ -202,7 +202,8 @@ func renderSummary(sections, facts []string) string {
 // a new prefix, so the turn after a compaction starts cold, and on a model
 // whose prefill is slow its wait grows with what was kept (half the threshold,
 // ~18k tokens on a 65k window, was a minute; greatproject #1318). Tool results
-// over an eighth of the threshold are cut down to their start.
+// over an eighth of the threshold are cut down to their start, and every kept
+// message but the last of the person's loses its context block (context_tag.go).
 func retainRecent(messages []api.Message, cfg *Config) []api.Message {
 	budget, resultMax := compactionThreshold(cfg)/4, compactionThreshold(cfg)/8
 	start, used := len(messages), 0
@@ -225,7 +226,7 @@ func retainRecent(messages []api.Message, cfg *Config) []api.Message {
 	for _, msg := range messages[start:] {
 		recent = append(recent, trimToolResults(msg, resultMax))
 	}
-	return recent
+	return dropOldContext(recent)
 }
 
 // trimToolResults returns msg with any tool result text over maxTokens cut

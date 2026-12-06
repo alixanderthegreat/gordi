@@ -19,17 +19,18 @@ const LedgerName = "recall.jsonl"
 type Entry struct {
 	At      time.Time `json:"at"`
 	Session string    `json:"session,omitempty"` // the Gordi session the message was sent in
-	Repo    string    `json:"repo,omitempty"`    // the repository code search was held to
-	Query   string    `json:"query"`             // what was searched for
+	Repo    string    `json:"repo,omitempty"`    // the repository the work was in
+	Message string    `json:"message"`           // what was sent
+	Query   string    `json:"query,omitempty"`   // what was searched for; empty: nothing to look up
 	Hits    []Hit     `json:"hits,omitempty"`
 	Chars   int       `json:"chars"` // the card's length
 	MS      int64     `json:"ms"`
 	Failed  bool      `json:"failed,omitempty"` // the library answered in part or not at all
 }
 
-// EntryOf is res, the lookup for query, as a ledger line.
-func EntryOf(at time.Time, session, repo, query string, res Result) Entry {
-	return Entry{At: at.UTC(), Session: session, Repo: repo, Query: query, Hits: res.Hits,
+// EntryOf is res, the lookup for message, as a ledger line.
+func EntryOf(at time.Time, session, repo, message string, res Result) Entry {
+	return Entry{At: at.UTC(), Session: session, Repo: repo, Message: message, Query: res.Query, Hits: res.Hits,
 		Chars: len(res.Text), MS: res.Elapsed.Milliseconds(), Failed: res.Err != nil}
 }
 

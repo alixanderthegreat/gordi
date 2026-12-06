@@ -40,7 +40,10 @@ func TestRun_asksTheLibraryAsGordiWould(t *testing.T) {
 			_ = json.NewEncoder(w).Encode([]recall.CodeHit{{BookID: "app/run.go", Line: 9, Text: "func run()"}})
 		case "/sessions/search":
 			untils = append(untils, body["until"])
-			_ = json.NewEncoder(w).Encode([]recall.SessionHit{{Session: "s9", Index: 1, At: "2026-11-01T00:00:00Z", Who: "operator", Text: "ok"}})
+			_ = json.NewEncoder(w).Encode([]recall.SessionHit{
+				{Session: "s9", Index: 4, At: "2026-11-01T00:00:00Z", Who: "operator", Text: "the case's own session"},
+				{Session: "s8", Index: 1, At: "2026-11-01T00:00:00Z", Who: "operator", Text: "retry twice, we said"},
+			})
 		}
 	}))
 	defer srv.Close()
@@ -49,16 +52,16 @@ func TestRun_asksTheLibraryAsGordiWould(t *testing.T) {
 	if err := run([]string{"-set", write(t, "set.jsonl", set), "-library", srv.URL, "-cards", cards}, &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(repos) != 1 || repos[0] != "app" {
-		t.Errorf("code searched in %v; want once, in app (b has no repo)", repos)
+	if len(repos) != 1 || repos[0] != nil {
+		t.Errorf("code searched in %v; want once (b, an acknowledgement, isn't looked up), in every repo", repos)
 	}
-	if len(untils) != 2 || untils[0] != "2026-11-28T14:54:00Z" || untils[1] != nil {
-		t.Errorf("session search until %v; want a's time, then none for b (no time given)", untils)
+	if len(untils) != 1 || untils[0] != "2026-11-28T14:54:00Z" {
+		t.Errorf("session search until %v; want a's time, once", untils)
 	}
 	f, _ := os.Open(cards)
 	defer f.Close()
 	cs, err := eval.ReadCards(f)
-	if err != nil || len(cs) != 2 || cs[0].Hits[0] != "code:app/run.go:9" || cs[1].Hits[0] != "session:s9#1" {
+	if err != nil || len(cs) != 2 || strings.Join(cs[0].Hits, " ") != "code:app/run.go:9 session:s8#1" || len(cs[1].Hits) != 0 || cs[1].Chars != 0 {
 		t.Fatalf("cards %+v, %v", cs, err)
 	}
 	lines := strings.Split(out.String(), "\n")

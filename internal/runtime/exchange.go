@@ -59,14 +59,16 @@ func (loop *ConversationLoop) appendUserMessage(userText string) {
 			text = notes + "\n\n" + text
 		}
 	}
-	if r := loop.takeRecall(); r != "" {
-		text = r + "\n\n" + text
-	}
+	var injected []string
 	if loop.CtxAssembler != nil {
 		if ctx := loop.CtxAssembler.Assemble(); ctx != "" {
-			text = ctx + "\n\n" + text
+			injected = append(injected, ctx)
 		}
 	}
+	if r := loop.takeRecall(); r != "" {
+		injected = append(injected, r)
+	}
+	text = withContext(injected, text)
 	content := []api.ContentBlock{{Type: "text", Text: text}}
 	// Images come from the user's own words only, then from the ! commands' output.
 	content = append(content, loop.attachImages(userText)...)
