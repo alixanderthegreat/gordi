@@ -356,6 +356,8 @@ func (m Model) submitText(text string) (tea.Model, tea.Cmd) {
 		return m.handleSlashCommand(rest)
 	case "tell":
 		return m.startTell(rest)
+	case "untell":
+		return m.startUntell(rest)
 	case "write":
 		return m.freeWrite(rest)
 	case "chat":
@@ -530,6 +532,8 @@ func (m Model) renderInputArea() string {
 		prompt = inputPromptStyle.Render("/ ")
 	case "tell":
 		prompt = searchLabelStyle.Render("+ ")
+	case "untell":
+		prompt = searchLabelStyle.Render("- ")
 	case "write":
 		prompt = statusStyle.Render(". ")
 	}

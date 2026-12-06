@@ -115,6 +115,8 @@ func withTrail(card, query string, steps []journal.Step) string {
 			verb = "you told the library"
 		case journal.LabelWrote:
 			verb = "you wrote"
+		case journal.LabelUntold:
+			verb = "you took out of the library"
 		}
 		text := strings.Join(strings.Fields(s.Text), " ")
 		if r := []rune(text); len(r) > 160 {
