@@ -31,6 +31,7 @@ const (
 	DefaultHitChars     = 320
 	DefaultBudgetChars  = 2800
 	DefaultShelfHits    = 3    // books and notes, in a search from the search box
+	DefaultDocHits      = 3    // sections of the repos' docs, in a search from the search box
 	DefaultSearchChars  = 5600 // a search asked for is read whole, so it gets more room than a card
 	maxQueryChars       = 600
 	clientName          = "gordi-recall"
@@ -49,6 +50,7 @@ type Recaller struct {
 	HitChars    int
 	BudgetChars int
 	ShelfHits   int       // books and notes in a Search; the automatic card holds them back (#1623, phase 2)
+	DocHits     int       // sections of the repos' Markdown in a Search (#1625)
 	SearchChars int       // a Search's budget
 	Until       time.Time // non-zero: only what was said before it (a replay of an old turn); zero: everything
 }
@@ -69,6 +71,7 @@ func New(libraryURL, workDir string) *Recaller {
 		HitChars:    DefaultHitChars,
 		BudgetChars: DefaultBudgetChars,
 		ShelfHits:   DefaultShelfHits,
+		DocHits:     DefaultDocHits,
 		SearchChars: DefaultSearchChars,
 	}
 }
@@ -110,6 +113,7 @@ type CodeHit struct {
 	Name   string
 	Text   string
 	Score  float32
+	Match  string // exact (the query's words in a row), words, meaning, or both
 }
 
 // SessionHit is one past-session search result, as the library sends it: the Index'th message of
@@ -144,6 +148,11 @@ const (
 	shelfMeaningFloor = 0.75 // the least similarity a hit without the phrase needs
 	shelfMinChars     = 200  // the least text a hit without the phrase needs
 )
+
+// docKeeps reports whether a docs hit goes on a card: the query's words in a row, or close in
+// meaning. The docs are the stack's own, a few hundred sections, so the line is lower than the
+// books'; provisional, like theirs (#1623, phase 2).
+func docKeeps(h CodeHit) bool { return h.Match == "exact" || h.Score >= 0.7 }
 
 // shelfKeeps reports whether h goes on a card.
 func shelfKeeps(h ShelfHit) bool {
@@ -182,6 +191,7 @@ type Result struct {
 	CodeHits    int
 	SessionHits int
 	ShelfHits   int
+	DocHits     int
 	Hits        []Hit // what's on the card, in order, for the ledger
 	Elapsed     time.Duration
 	Err         error // the first failure, if any part failed; Text holds what did arrive
@@ -230,10 +240,26 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 		code     []CodeHit
 		sessions []SessionHit
 		books    []ShelfHit
+		docs     []CodeHit
 		codeErr  error
 		sessErr  error
 		shelfErr error
 	)
+	if shelf > 0 && r.DocHits > 0 { // a search asked for: the docs too
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var found []CodeHit
+			// A library without docs answers 404: no docs, and no failure of the search.
+			if r.post(ctx, "/search", map[string]any{"query": q, "in": "docs", "limit": r.DocHits * sessionAsk}, &found) == nil {
+				for _, h := range found {
+					if docKeeps(h) && len(docs) < r.DocHits {
+						docs = append(docs, h)
+					}
+				}
+			}
+		}()
+	}
 	if shelf > 0 {
 		wg.Add(1)
 		go func() {
@@ -289,9 +315,9 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 			res.Err = shelfErr
 		}
 	}
-	var n [3]int
-	res.Text, res.Hits, n = r.render(heading, budget, code, sessions, books)
-	res.CodeHits, res.SessionHits, res.ShelfHits = n[0], n[1], n[2]
+	var n [4]int
+	res.Text, res.Hits, n = r.render(heading, budget, code, sessions, docs, books)
+	res.CodeHits, res.SessionHits, res.DocHits, res.ShelfHits = n[0], n[1], n[2], n[3]
 	return res
 }
 
@@ -334,16 +360,16 @@ func (r *Recaller) post(ctx context.Context, path string, body any, into any) er
 // each hit's text cut to HitChars on one line. A hit that would overrun the budget is left out, with everything after
 // it. It returns the hits that made it in, and how many of each kind (code, sessions, books and
 // notes).
-func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions []SessionHit, books []ShelfHit) (string, []Hit, [3]int) {
-	var none [3]int
-	if len(code) == 0 && len(sessions) == 0 && len(books) == 0 {
+func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions []SessionHit, docs []CodeHit, books []ShelfHit) (string, []Hit, [4]int) {
+	var none [4]int
+	if len(code) == 0 && len(sessions) == 0 && len(docs) == 0 && len(books) == 0 {
 		return "", nil, none
 	}
 	var hits []Hit
 	var b strings.Builder
 	b.WriteString(heading)
 	used := b.Len()
-	nCode, nSess, nShelf := 0, 0, 0
+	nCode, nSess, nDoc, nShelf := 0, 0, 0, 0
 	add := func(head, item string) bool {
 		if used+len(head)+len(item) > budget {
 			return false
@@ -385,6 +411,15 @@ func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions [
 		nSess++
 		hits = append(hits, Hit{ID: h.ID()})
 	}
+	head = "\n## From the docs\n\n"
+	for _, h := range docs {
+		if !add(head, fmt.Sprintf("- %s:%d %s\n  %s\n", h.BookID, h.Line, h.Name, r.clip(h.Text))) {
+			break
+		}
+		head = ""
+		nDoc++
+		hits = append(hits, Hit{ID: "doc:" + h.BookID + ":" + fmt.Sprint(h.Line), Score: h.Score})
+	}
 	head = "\n## From the books and notes\n\n"
 	for _, h := range books {
 		where := fmt.Sprintf("%s #%d", h.BookID, h.Index)
@@ -398,10 +433,10 @@ func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions [
 		nShelf++
 		hits = append(hits, Hit{ID: h.ID(), Score: h.Score})
 	}
-	if nCode == 0 && nSess == 0 && nShelf == 0 {
+	if nCode == 0 && nSess == 0 && nDoc == 0 && nShelf == 0 {
 		return "", nil, none
 	}
-	return strings.TrimRight(b.String(), "\n"), hits, [3]int{nCode, nSess, nShelf}
+	return strings.TrimRight(b.String(), "\n"), hits, [4]int{nCode, nSess, nDoc, nShelf}
 }
 
 // clip puts text on one line, collapsing whitespace, and cuts it to HitChars with an ellipsis.
