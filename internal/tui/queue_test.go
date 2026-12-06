@@ -64,14 +64,14 @@ func TestEscKeepsWhatTheTurnShowed(t *testing.T) {
 	}
 }
 
-// TestMessageMidTurnGoesToTheLoop: Enter during a turn hands the message to the loop for its next
-// step and shows it in the transcript; a / command still waits for the turn to end.
+// TestMessageMidTurnGoesToTheLoop: Enter on a "> " message during a turn hands it to the loop for its
+// next step and shows it in the transcript; a / command still waits for the turn to end.
 func TestMessageMidTurnGoesToTheLoop(t *testing.T) {
 	cfg := &runtime.Config{Model: "m", MaxTokens: 100, ContextWindow: 32768}
 	m := NewModel(cfg, runtime.NewConversationLoop(cfg, &recordingClient{}))
 	m.width, m.height = 100, 30
 	m.state = stateBusy
-	m = typeText(m, "use b.txt instead")
+	m = typeText(m, "> use b.txt instead")
 	mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = mm.(Model)
 	if !strings.Contains(m.streamBuf, "use b.txt instead") || m.queued != "" {

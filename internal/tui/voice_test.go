@@ -75,3 +75,13 @@ func TestVoiceNotSetUp(t *testing.T) {
 		t.Errorf("/voice on: mode %q, said %q", got.voice.mode, got.viewBuf)
 	}
 }
+
+// TestTranscriptIsForTheModel: spoken into an empty box, a transcript is a message to the model,
+// not a search.
+func TestTranscriptIsForTheModel(t *testing.T) {
+	m := voiceModel("")
+	mm, _, _ := m.handleVoiceMsg(voiceTranscriptMsg{text: "look at the compaction code"})
+	if got := mm.(Model).textarea.Value(); got != "> look at the compaction code" {
+		t.Errorf("input = %q", got)
+	}
+}

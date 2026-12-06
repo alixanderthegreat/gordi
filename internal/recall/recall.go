@@ -130,20 +130,24 @@ type ShelfHit struct {
 	Text   string
 	Score  float32
 	Kind   string
-	Match  string // exact (the words), meaning, or both
+	Match  string // exact (the query's words in a row), words, meaning, or both
 }
 
-// A book or note hit is shown when it has the words, or when it is a real passage that is close
-// in meaning. Meaning alone puts a one-word scrap ("background.", "cover") of a chapter's chunking
-// near everything, ahead of the real notes, so neither a floor nor a length is enough alone.
+// A book or note hit is shown when it holds the query's words in a row, or when it is a real
+// passage close in meaning. "words" and "both" fire on any shared word, common ones included, so
+// they say little; and meaning alone puts unrelated passages at 0.72-0.75 for nearly any query.
+// Measured on recall's labelled set (2026-12-05, 14 queries): at 0.75 and 200 characters, 7 of 9
+// labelled book hits stay and one unrelated hit gets through across 8 code and quiet queries. A
+// provisional line from a small sample: separating them properly is a reranker's job (#1623,
+// phase 2).
 const (
-	shelfMeaningFloor = 0.7 // the least similarity a meaning-only hit needs
-	shelfMinChars     = 200 // the least text a meaning-only hit needs
+	shelfMeaningFloor = 0.75 // the least similarity a hit without the phrase needs
+	shelfMinChars     = 200  // the least text a hit without the phrase needs
 )
 
 // shelfKeeps reports whether h goes on a card.
 func shelfKeeps(h ShelfHit) bool {
-	if h.Match != "meaning" {
+	if h.Match == "exact" {
 		return true
 	}
 	return h.Score >= shelfMeaningFloor && len(strings.TrimSpace(h.Text)) >= shelfMinChars

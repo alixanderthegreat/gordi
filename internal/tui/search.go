@@ -5,21 +5,43 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alixanderthegreat/gordi/internal/api"
 	"github.com/alixanderthegreat/gordi/internal/recall"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// search.go: the search box, above the chat box (greatproject #1625). Search comes first and the
-// model second: what the library holds on a question is looked up and shown before anything is
-// sent, and what was shown goes with the next message, in place of that turn's automatic card.
-// Ctrl+F moves between the boxes; Esc goes back to the chat.
+// search.go: search first, inference second (greatproject #1625), in one box. What's typed is a
+// search unless its first character says otherwise:
+//
+//	?  or nothing  search the library: no model; the hits show, and go with the next message
+//	>              send to the model
+//	!              run a shell command
+//	/              a Gordi command
+//
+// That's the loop on the board - search, see, brief, act, record - typed. After a search the model
+// drafts the brief, the message the hits suggest sending, as ghost text after "> ": Tab takes it
+// into the box to edit or send. The journal records the rest.
 
 const (
-	searchPlaceholder = "Search the library: code, sessions, books, notes (Ctrl+F)"
-	searchPrompt      = "🔍 " // two columns and a space, like the chat box's "> "
-	searchTimeout     = 30 * time.Second
+	chatMark      = ">"
+	searchMark    = "?"
+	searchTimeout = 30 * time.Second
 )
+
+// route is what a submitted line is for, and the text without its mark.
+func route(text string) (kind, rest string) {
+	switch {
+	case strings.HasPrefix(text, "!"):
+		return "shell", text[1:]
+	case strings.HasPrefix(text, "/"):
+		return "command", text
+	case strings.HasPrefix(text, chatMark):
+		return "chat", strings.TrimSpace(text[len(chatMark):])
+	case strings.HasPrefix(text, searchMark):
+		return "search", strings.TrimSpace(text[len(searchMark):])
+	}
+	return "search", strings.TrimSpace(text)
+}
 
 // searchDoneMsg is a finished search.
 type searchDoneMsg struct {
@@ -27,57 +49,24 @@ type searchDoneMsg struct {
 	res   recall.Result
 }
 
-// newSearchInput builds the one-line search box.
-func newSearchInput() textinput.Model {
-	ti := textinput.New()
-	ti.Prompt = ""
-	ti.Placeholder = searchPlaceholder
-	ti.CharLimit = 600
-	return ti
-}
-
-// toggleSearch moves the cursor between the search box and the chat box.
-func (m Model) toggleSearch() (Model, tea.Cmd) {
-	if m.searchFocus {
-		m.searchFocus = false
-		m.search.Blur()
-		return m, m.textarea.Focus()
+// startSearch shows the query and looks it up off the UI's goroutine.
+func (m Model) startSearch(q string) (tea.Model, tea.Cmd) {
+	if q == "" || m.searching || m.loop == nil {
+		return m, nil
 	}
-	m.searchFocus = true
-	m.textarea.Blur()
-	return m, m.search.Focus()
-}
-
-// handleSearchKey is a key typed with the search box focused. Enter searches, between turns: a
-// search's hits go with the next message, so one asked for mid-turn waits in the box.
-func (m Model) handleSearchKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.Type {
-	case tea.KeyEsc:
-		return m.toggleSearch()
-	case tea.KeyEnter:
-		q := strings.TrimSpace(m.search.Value())
-		if q == "" || m.searching || m.state != stateInput || m.loop == nil {
-			return m, nil
-		}
-		m.searching = true
-		m.search.Reset()
-		m.viewBuf += searchLabelStyle.Render(searchPrompt+q) + "\n"
-		m = m.refreshViewport()
-		m.viewport.GotoBottom()
-		loop := m.loop
-		return m, func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
-			defer cancel()
-			return searchDoneMsg{q, loop.Search(ctx, q)}
-		}
+	m.searching = true
+	m.viewBuf += searchLabelStyle.Render("? "+q) + "\n"
+	m = m.refreshViewport()
+	m.viewport.GotoBottom()
+	loop := m.loop
+	return m, func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
+		defer cancel()
+		return searchDoneMsg{q, loop.Search(ctx, q)}
 	}
-	var cmd tea.Cmd
-	m.search, cmd = m.search.Update(msg)
-	return m, cmd
 }
 
-// onSearchDone shows what the search found under its query, and puts the cursor back in the chat
-// box, for the question it was for.
+// onSearchDone shows what the search found, and asks the model for the brief.
 func (m Model) onSearchDone(msg searchDoneMsg) (tea.Model, tea.Cmd) {
 	m.searching = false
 	switch {
@@ -86,22 +75,31 @@ func (m Model) onSearchDone(msg searchDoneMsg) (tea.Model, tea.Cmd) {
 	case msg.res.Text == "":
 		m.viewBuf += renderBlock(statusStyle, "  Nothing found.")
 	default:
-		m.viewBuf += m.md.mark(msg.res.Text) + "\n" + renderBlock(statusStyle, "  These go with your next message.")
-	}
-	var cmd tea.Cmd
-	if m.searchFocus {
-		m, cmd = m.toggleSearch()
+		m.viewBuf += m.md.mark(msg.res.Text) + "\n" + renderBlock(statusStyle, "  These go with your next > message.")
 	}
 	m = m.refreshViewport()
 	m.viewport.GotoBottom()
-	return m, cmd
+	if msg.res.Text == "" {
+		return m, nil
+	}
+	m.suggest = nextSuggestion{gen: m.suggest.gen + 1}
+	return m, m.briefCmd(msg.query, msg.res.Text)
 }
 
-// renderSearchArea is the search box with its prompt.
-func (m Model) renderSearchArea() string {
-	prompt := searchPrompt
-	if !m.searchFocus {
-		prompt = statusStyle.Render(searchPrompt)
+// briefCmd asks for the brief: the message the search's results suggest sending, shown as ghost text.
+func (m Model) briefCmd(query, results string) tea.Cmd {
+	if m.cfg == nil || !m.cfg.SuggestNext || m.loop == nil || m.loop.Client == nil {
+		return nil
 	}
-	return prompt + m.search.View()
+	msgs := append([]api.Message(nil), m.loop.Session.Messages...)
+	gen, loop := m.suggest.gen, m.loop
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		text, err := loop.SuggestBrief(ctx, msgs, query, results)
+		if err != nil {
+			return nil
+		}
+		return suggestionMsg{gen: gen, text: text}
+	}
 }

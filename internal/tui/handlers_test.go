@@ -173,7 +173,7 @@ func TestKeysBusy(t *testing.T) {
 	if m.queued != "/cost\n\n!ls" || m.textarea.Value() != "" {
 		t.Errorf("queued %q", m.queued)
 	}
-	m.textarea.SetValue("also check the tests")
+	m.textarea.SetValue("> also check the tests")
 	mm, _ = m.handleKey(key(tea.KeyEnter))
 	m = mm.(Model)
 	if got := m.loop.TakeInterjections(); len(got) != 1 || got[0] != "also check the tests" {

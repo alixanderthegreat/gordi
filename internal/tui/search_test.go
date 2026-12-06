@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/alixanderthegreat/gordi/internal/api"
 	"github.com/alixanderthegreat/gordi/internal/recall"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -20,7 +22,7 @@ func fakeLibrary(t *testing.T) string {
 		case r.URL.Path == "/search" && body["in"] == "code":
 			_ = json.NewEncoder(w).Encode([]recall.CodeHit{{BookID: "app/run.go", Line: 9, Name: "run", Text: "func run() retries twice"}})
 		case r.URL.Path == "/search":
-			_ = json.NewEncoder(w).Encode([]recall.ShelfHit{{BookID: "a-note", Text: "on retries", Kind: "note"}})
+			_ = json.NewEncoder(w).Encode([]recall.ShelfHit{{BookID: "a-note", Text: "on retries", Kind: "note", Match: "exact"}})
 		default:
 			_ = json.NewEncoder(w).Encode([]recall.SessionHit{})
 		}
@@ -29,93 +31,127 @@ func fakeLibrary(t *testing.T) string {
 	return srv.URL
 }
 
-func pressKey(t *testing.T, m Model, k tea.KeyMsg) (Model, tea.Cmd) {
-	t.Helper()
-	next, cmd := m.Update(k)
-	return next.(Model), cmd
+func TestRoute(t *testing.T) {
+	for _, c := range []struct{ in, kind, rest string }{
+		{"why does run retry", "search", "why does run retry"},
+		{"? why does run retry", "search", "why does run retry"},
+		{"> why does run retry", "chat", "why does run retry"},
+		{">why", "chat", "why"},
+		{"!ls -la", "shell", "ls -la"},
+		{"/help", "command", "/help"},
+		{"what's 2 > 1?", "search", "what's 2 > 1?"}, // only the first character routes
+	} {
+		if k, r := route(c.in); k != c.kind || r != c.rest {
+			t.Errorf("route(%q) = %q %q, want %q %q", c.in, k, r, c.kind, c.rest)
+		}
+	}
 }
 
-// TestSearchBox_sitsAboveTheChat: the search box is drawn above the chat box.
-func TestSearchBox_sitsAboveTheChat(t *testing.T) {
+// TestPromptSaysWhereEnterSends: one box, and its prompt says what Enter does with what's in it.
+func TestPromptSaysWhereEnterSends(t *testing.T) {
 	m := readyModel(t)
-	v := plain(m.View())
-	s, c := strings.Index(v, searchPrompt+searchPlaceholder), strings.Index(v, "> ")
-	if s < 0 || c < 0 || s > c {
-		t.Errorf("search at %d, chat at %d:\n%s", s, c, v)
+	for value, want := range map[string]string{"": "? ", "why": "? ", "> why": "> ", "!ls": "❗", "/help": "/ "} {
+		m.textarea.SetValue(value)
+		if got := plain(m.renderInputArea()); !strings.HasPrefix(got, want) {
+			t.Errorf("prompt for %q: %q, want it to start %q", value, got, want)
+		}
 	}
-	if !m.avatarShown() && !strings.Contains(v, "Ctrl+F=search") {
-		t.Error("the hint line doesn't name Ctrl+F")
-	}
-	m.state = stateHelp
-	if !strings.Contains(plain(m.View()), "Ctrl+F") {
-		t.Error("help doesn't name Ctrl+F")
+	if !m.avatarShown() && !strings.Contains(plain(m.View()), "Enter=search  >=chat") {
+		t.Error("the hint line doesn't say Enter searches")
 	}
 }
 
-// TestSearchBox_ctrlFAndEsc: Ctrl+F moves the cursor to the search box and back; Esc goes back too;
-// what's typed goes to the focused box.
-func TestSearchBox_ctrlFAndEsc(t *testing.T) {
-	m := readyModel(t)
-	m, _ = pressKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlF})
-	if !m.searchFocus || !m.search.Focused() || m.textarea.Focused() {
-		t.Fatal("Ctrl+F didn't move to the search box")
-	}
-	m, _ = pressKey(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("retries")})
-	if m.search.Value() != "retries" || m.textarea.Value() != "" {
-		t.Errorf("typed into search %q, chat %q", m.search.Value(), m.textarea.Value())
-	}
-	m, _ = pressKey(t, m, tea.KeyMsg{Type: tea.KeyEsc})
-	if m.searchFocus || !m.textarea.Focused() || m.search.Value() != "retries" {
-		t.Error("Esc should go back to the chat and keep the search's text")
-	}
-	m, _ = pressKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlF})
-	m, _ = pressKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlF})
-	if m.searchFocus || !m.textarea.Focused() {
-		t.Error("Ctrl+F twice should come back to the chat")
-	}
-}
-
-// TestSearchBox_enterShowsHitsThenTheChat: Enter searches; the hits show under the query, and the
-// cursor goes back to the chat box for the question.
-func TestSearchBox_enterShowsHitsThenTheChat(t *testing.T) {
+// TestPlainTextSearches: Enter on plain text searches, shows the hits under the query, and
+// doesn't start a turn.
+func TestPlainTextSearches(t *testing.T) {
 	m := readyModel(t)
 	m.loop.Searcher = recall.New(fakeLibrary(t), "")
-	m, _ = pressKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlF})
-	m.search.SetValue("why does run retry")
-	m, cmd := pressKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
-	if cmd == nil || !m.searching || m.search.Value() != "" || !strings.Contains(plain(m.viewBuf), searchPrompt+"why does run retry") {
-		t.Fatalf("Enter: searching %v, box %q, view %q", m.searching, m.search.Value(), plain(m.viewBuf))
+	m.textarea.SetValue("why does run retry")
+	next, cmd := m.handleSubmit()
+	m = next.(Model)
+	if cmd == nil || !m.searching || m.state != stateInput || !strings.Contains(plain(m.viewBuf), "? why does run retry") {
+		t.Fatalf("Enter: searching %v, state %v, view %q", m.searching, m.state, plain(m.viewBuf))
 	}
 	done, ok := cmd().(searchDoneMsg)
 	if !ok {
 		t.Fatal("the search's command didn't finish with a searchDoneMsg")
 	}
-	next, _ := m.Update(done)
+	next, _ = m.Update(done)
 	m = next.(Model)
 	view := plain(m.md.expand(m.viewBuf, 120))
-	if m.searching || m.searchFocus || !m.textarea.Focused() {
-		t.Error("after the search the cursor should be back in the chat")
-	}
-	for _, want := range []string{"app/run.go:9 run", "note a-note", "These go with your next message."} {
+	for _, want := range []string{"app/run.go:9 run", "note a-note", "These go with your next > message."} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
 		}
 	}
+	if m.searching || len(m.loop.Session.Messages) != 0 {
+		t.Error("a search must not start a turn")
+	}
 }
 
-// TestSearchBox_nothingFoundAndMidTurn: an empty result says so; Enter mid-turn leaves the query
-// in the box.
-func TestSearchBox_nothingFoundAndMidTurn(t *testing.T) {
+// TestChatMarkSends: "> " sends the rest to the model; ">" alone sends nothing.
+func TestChatMarkSends(t *testing.T) {
 	m := readyModel(t)
-	next, _ := m.Update(searchDoneMsg{query: "x"})
-	if !strings.Contains(plain(next.(Model).viewBuf), "Nothing found.") {
-		t.Error("an empty search should say nothing was found")
+	m.textarea.SetValue(">   ")
+	if next, cmd := m.handleSubmit(); cmd != nil || next.(Model).state != stateInput {
+		t.Error("an empty > message started something")
 	}
+	m.textarea.SetValue("> hello there")
+	next, _ := m.handleSubmit()
+	if m = next.(Model); m.state != stateBusy || !strings.Contains(plain(m.md.expand(m.viewBuf, 120)), "hello there") {
+		t.Errorf("> message: state %v, view %q", m.state, plain(m.md.expand(m.viewBuf, 120)))
+	}
+	if m.streamCancel != nil {
+		m.streamCancel()
+		for range m.streamChan {
+		}
+	}
+}
+
+// TestBriefIsGhostTextForTheModel: after a search the model's draft shows after "> "; Tab takes it
+// into the box as a chat message.
+func TestBriefIsGhostTextForTheModel(t *testing.T) {
+	m := readyModel(t)
+	m.suggest.gen = 7
+	m = m.showSuggestion(suggestionMsg{gen: 7, text: "why does run retry twice?"})
+	if !strings.HasPrefix(m.textarea.Placeholder, "> why does run retry twice?") {
+		t.Errorf("placeholder %q", m.textarea.Placeholder)
+	}
+	m = m.takeSuggestion()
+	if m.textarea.Value() != "> why does run retry twice?" {
+		t.Errorf("taken %q", m.textarea.Value())
+	}
+	if k, _ := route(m.textarea.Value()); k != "chat" {
+		t.Error("a taken brief should go to the model")
+	}
+}
+
+// TestSearchMidTurnWaits: mid-turn, a search is queued for when the turn ends; "> " still reaches
+// the model at its next step.
+func TestSearchMidTurnWaits(t *testing.T) {
+	m := readyModel(t)
 	m.state = stateBusy
-	m, _ = pressKey(t, m, tea.KeyMsg{Type: tea.KeyCtrlF})
-	m.search.SetValue("later")
-	m, cmd := pressKey(t, m, tea.KeyMsg{Type: tea.KeyEnter})
-	if cmd != nil || m.searching || m.search.Value() != "later" {
-		t.Errorf("mid-turn Enter: cmd %v, searching %v, box %q", cmd != nil, m.searching, m.search.Value())
+	m.textarea.SetValue("why")
+	next, _, done := m.handleBusyKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if m = next.(Model); !done || m.queued != "why" || m.searching {
+		t.Errorf("mid-turn search: queued %q, searching %v", m.queued, m.searching)
+	}
+	m.textarea.SetValue("> and the tests too")
+	next, _, _ = m.handleBusyKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if m = next.(Model); !strings.Contains(plain(m.streamBuf), "You: and the tests too") {
+		t.Errorf("mid-turn > message: %q", plain(m.streamBuf))
+	}
+}
+
+// TestSuggestBriefAsksWithTheResults: the brief's request carries the query and the results, on top
+// of the conversation, read-only on the cache.
+func TestSuggestBriefAsksWithTheResults(t *testing.T) {
+	m := readyModel(t)
+	if text, err := m.loop.SuggestBrief(context.Background(), nil, "q", ""); text != "" || err != nil {
+		t.Error("no results, no brief")
+	}
+	busy := []api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: "x"}}}}
+	if text, _ := m.loop.SuggestBrief(context.Background(), busy, "q", "hits"); text != "" {
+		t.Error("a brief asked mid-turn")
 	}
 }

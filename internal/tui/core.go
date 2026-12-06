@@ -95,7 +95,6 @@ type Model struct {
 	// Widgets.
 	viewport viewport.Model
 	textarea textarea.Model
-	search   textinput.Model // the search box, above the chat box (search.go)
 	spinner  spinner.Model
 	complete emojiComplete
 	suggest  nextSuggestion
@@ -107,8 +106,7 @@ type Model struct {
 	avatarToolRunning bool
 
 	// Input.
-	searchFocus  bool // the cursor is in the search box
-	searching    bool // a search is out
+	searching    bool // a search is out (search.go)
 	history      *inputHistory
 	pickerCursor int
 
@@ -213,7 +211,6 @@ func NewModel(cfg *runtime.Config, loop *runtime.ConversationLoop) Model {
 	m := Model{
 		state:       stateInput,
 		textarea:    ta,
-		search:      newSearchInput(),
 		spinner:     sp,
 		history:     loadInputHistory(historyPath(cfg.SessionDir)),
 		panelHidden: loadPrefs().PanelHidden,
@@ -341,19 +338,26 @@ func (m Model) handleSubmit() (tea.Model, tea.Cmd) {
 	m.textarea.Reset()
 	m.history.Push(text)
 	m.history.Reset()
-	m = m.endSuggestion(text)
+	m = m.endSuggestion(strings.TrimSpace(strings.TrimPrefix(text, chatMark)))
 	return m.submitText(text)
 }
 
-// submitText routes text: "!" runs a shell command, "/" a slash command, the rest goes to the model.
+// submitText routes text by its first character (search.go): "!" runs a shell command, "/" a
+// Gordi command, ">" goes to the model, and the rest - "?" or nothing - is a search.
 func (m Model) submitText(text string) (tea.Model, tea.Cmd) {
-	switch {
-	case strings.HasPrefix(text, "!"):
-		return m.startShellCommand(text[1:])
-	case strings.HasPrefix(text, "/"):
-		return m.handleSlashCommand(text)
+	kind, rest := route(text)
+	switch kind {
+	case "shell":
+		return m.startShellCommand(rest)
+	case "command":
+		return m.handleSlashCommand(rest)
+	case "chat":
+		if rest == "" {
+			return m, nil
+		}
+		return m.startMessage(rest)
 	}
-	return m.startMessage(text)
+	return m.startSearch(rest)
 }
 
 // startMessage shows the user's message, notes any images it attaches, and starts a turn.
@@ -401,7 +405,7 @@ func (m Model) startTurn(text string) (tea.Model, tea.Cmd) {
 }
 
 // hintLine lists the chat screen's keys.
-const hintLine = "Enter=send  Alt+Enter=newline  Ctrl+F=search  Shift+Tab=mode  ?=help & keys"
+const hintLine = "Enter=search  >=chat  !=shell  /=command  Alt+Enter=newline  Shift+Tab=mode"
 
 // View draws the current screen.
 func (m Model) View() string {
@@ -429,17 +433,14 @@ func (m Model) View() string {
 	divider := dividerStyle.Render(strings.Repeat("─", max(m.width, 0)))
 	activity := m.renderActivityRow()
 	input := m.renderInputArea()
-	search := m.renderSearchArea()
 	if m.avatarShown() {
 		// The panel carries the header, hints and status.
-		return lipgloss.JoinVertical(lipgloss.Left, m.withAvatar(m.viewport.View()), activity, divider, search, divider, input)
+		return lipgloss.JoinVertical(lipgloss.Left, m.withAvatar(m.viewport.View()), activity, divider, input)
 	}
 	return lipgloss.JoinVertical(lipgloss.Left,
 		m.renderHeader(),
 		m.viewport.View(),
 		activity,
-		divider,
-		search, // search first, then the chat
 		divider,
 		input,
 		divider, // the box's bottom edge, keeping the text off the hints
@@ -505,10 +506,17 @@ func (m Model) renderStatusBar() string {
 func (m Model) renderInputArea() string {
 	lines := strings.Split(m.textarea.View(), "\n")
 	completing := m.completing()
-	prompt := inputPromptStyle.Render("> ")
-	if strings.HasPrefix(strings.TrimSpace(m.textarea.Value()), "!") {
-		// A shell command: a red exclamation in the prompt's two columns, so it can't pass for a message.
+	// The prompt says where Enter sends it (search.go): a search unless the first character says
+	// otherwise.
+	prompt := searchLabelStyle.Render("? ")
+	switch kind, _ := route(strings.TrimSpace(m.textarea.Value())); kind {
+	case "shell":
+		// A red exclamation in the prompt's two columns, so it can't pass for a message.
 		prompt = shellPromptStyle.Render("❗")
+	case "chat":
+		prompt = inputPromptStyle.Render("> ")
+	case "command":
+		prompt = inputPromptStyle.Render("/ ")
 	}
 	for i := range lines {
 		if i == 0 {
@@ -595,7 +603,7 @@ func rescroll(ta textarea.Model) textarea.Model {
 
 // viewportHeight is what's left for the chat after the fixed rows, at least 1.
 func (m Model) viewportHeight() int {
-	overhead := 8 + m.textarea.Height() // header, activity, divider, search, divider, input, divider, hint, status
+	overhead := 6 + m.textarea.Height() // header, activity, divider, input, divider, hint, status
 	if m.completing() {
 		overhead++ // the completions' row under the input
 	}
@@ -609,7 +617,6 @@ func (m Model) viewportHeight() int {
 func (m Model) initViewport() Model {
 	m.viewport = viewport.New(m.chatWidth(), m.viewportHeight())
 	m.textarea.SetWidth(max(m.width-2, 10))
-	m.search.Width = max(m.width-4, 10)
 	return m.refreshViewport() // wraps a resumed session's long lines
 }
 
@@ -618,7 +625,6 @@ func (m Model) resizeViewport() Model {
 	m.viewport.Width = m.chatWidth()
 	m.viewport.Height = m.viewportHeight()
 	m.textarea.SetWidth(max(m.width-2, 10))
-	m.search.Width = max(m.width-4, 10)
 	return m.refreshViewport() // re-wraps at the new width
 }
 

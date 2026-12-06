@@ -18,12 +18,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case tea.KeyCtrlP:
 			return m.togglePanel()
 		}
-		if msg.Type == tea.KeyCtrlF {
-			return m.toggleSearch()
-		}
-		if m.searchFocus {
-			return m.handleSearchKey(msg)
-		}
+
 		if m.completing() {
 			if next, cmd, used := m.handleCompleteKey(msg); used {
 				return next, cmd
@@ -33,12 +28,6 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.takeSuggestion(), nil
 		}
 	}
-	// ? on an empty input opens help; anywhere else it's just a ?. Not mid-turn: closing help
-	// goes back to the input.
-	if m.state == stateInput && msg.String() == "?" && m.textarea.Value() == "" && !m.completing() {
-		return m.openHelp(), nil
-	}
-
 	// Shift+Tab cycles the permission mode on every screen but the API key entry.
 	if msg.Type == tea.KeyShiftTab && m.state != stateLoginAPIKey {
 		if m.loop != nil && m.loop.PermManager != nil {
@@ -83,14 +72,20 @@ func (m Model) handleBusyKey(msg tea.KeyMsg) (next tea.Model, cmd tea.Cmd, done 
 		m.textarea.Reset()
 		m.history.Push(text)
 		m.history.Reset()
-		if strings.HasPrefix(text, "!") || strings.HasPrefix(text, "/") {
-			// A command is for Gordi, not the model: it runs when the turn ends.
+		kind, rest := route(text)
+		if kind != "chat" {
+			// A command or a search is for Gordi, not the model: it runs when the turn ends (a
+			// search's hits go with the next message, and this turn's message has gone).
 			if m.queued != "" {
 				m.queued += "\n\n"
 			}
 			m.queued += text
 			return m, nil, true
 		}
+		if rest == "" {
+			return m, nil, true
+		}
+		text = rest
 		// A message reaches the model at its next step.
 		m.loop.Interject(text)
 		m = m.closeMarkdown()
