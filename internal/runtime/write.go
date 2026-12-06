@@ -42,6 +42,7 @@ func (loop *ConversationLoop) Write(text string) error {
 		return fmt.Errorf("%w: %d characters, at most %d", ErrWriteTooLong, n, max)
 	}
 	loop.appendToUserTurn([]api.ContentBlock{{Type: "text", Text: text}})
+	loop.wrote = true // the next message joins this turn
 	session := ""
 	if loop.Session != nil {
 		session = loop.Session.ID
@@ -53,12 +54,13 @@ func (loop *ConversationLoop) Write(text string) error {
 	return nil
 }
 
-// appendToUserTurn adds content to the conversation as the person's: to the last message when
-// it's already theirs and plain text (a free write before it), else as a new message, so the
-// turns still alternate.
+// appendToUserTurn adds content to the conversation as the person's: to the last message when a
+// free write made it, so the turns still alternate; else as a new message, as always.
 func (loop *ConversationLoop) appendToUserTurn(content []api.ContentBlock) {
 	msgs := loop.Session.Messages
-	if n := len(msgs); n > 0 && msgs[n-1].Role == "user" && !isToolResults(msgs[n-1]) {
+	joins := loop.wrote
+	loop.wrote = false
+	if n := len(msgs); joins && n > 0 && msgs[n-1].Role == "user" && !isToolResults(msgs[n-1]) {
 		msgs[n-1].Content = append(msgs[n-1].Content, content...)
 		return
 	}
