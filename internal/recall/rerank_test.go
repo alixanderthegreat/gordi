@@ -96,6 +96,32 @@ func TestSearch_reranked(t *testing.T) {
 	}
 }
 
+// TestSearch_rerankBest: a kind keeps its best-scored candidates, not the first to pass the floor,
+// and books and notes have their own floor when it is set.
+func TestSearch_rerankBest(t *testing.T) {
+	lib := &rerankLibrary{score: func(p string) float64 {
+		switch {
+		case strings.Contains(p, "a/run.go"):
+			return 0.75
+		case strings.Contains(p, "a/other.go"):
+			return 0.9
+		case strings.HasPrefix(p, "a-book"):
+			return 0.3
+		}
+		return 0.02
+	}}
+	r := recaller(lib.server(t).URL)
+	r.CodeHits = 1
+	r.RerankBookFloor = 0.2
+	res := r.Search(context.Background(), "where is the draft held")
+	if !res.Reranked || res.CodeHits != 1 || !strings.Contains(res.Text, "a/other.go") || strings.Contains(res.Text, "a/run.go") {
+		t.Errorf("reranked %v, code %d: want a/other.go, the better scored\n%s", res.Reranked, res.CodeHits, res.Text)
+	}
+	if res.ShelfHits != 1 || !strings.Contains(res.Text, "a-book") || strings.Contains(res.Text, "b-book") {
+		t.Errorf("shelf %d: want a-book, over its own floor\n%s", res.ShelfHits, res.Text)
+	}
+}
+
 // TestSearch_rerankerDown: a reranker that fails leaves the score rules in charge, and the search
 // still answers, with no error for it.
 func TestSearch_rerankerDown(t *testing.T) {

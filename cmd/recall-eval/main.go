@@ -1,6 +1,6 @@
 // recall-eval scores Gordi's recall against a labelled set (greatproject #1623).
 //
-//	recall-eval -set cases.jsonl [-library URL] [-search] [-cards out.jsonl] [-json]
+//	recall-eval -set cases.jsonl [-library URL] [-search [-floor F] [-book-floor F]] [-cards out.jsonl] [-json]
 //	recall-eval -set cases.jsonl -score cards.jsonl [-json]
 //
 // The first form sends each case's message through recall as Gordi would, against the library at
@@ -40,6 +40,8 @@ func run(args []string, out io.Writer) error {
 	score := fs.String("score", "", "score these cards instead of asking the library")
 	asJSON := fs.Bool("json", false, "print the summary as JSON")
 	search := fs.Bool("search", false, "replay as the search box does (code, sessions, docs, books and notes; the message as typed), not the card")
+	floor := fs.Float64("floor", recall.DefaultRerankFloor, "with -search: the reranker's floor (0: no reranker, the score rules)")
+	bookFloor := fs.Float64("book-floor", recall.DefaultRerankBookFloor, "with -search: the reranker's floor for books and notes (0: -floor)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -65,7 +67,7 @@ func run(args []string, out io.Writer) error {
 		if *library == "" {
 			return fmt.Errorf("no library: -library or GORDI_LIBRARY_URL")
 		}
-		cards = ask(context.Background(), *library, cases, *search)
+		cards = ask(context.Background(), *library, cases, *search, *floor, *bookFloor)
 		if *cardsOut != "" {
 			if err := writeCards(*cardsOut, cards); err != nil {
 				return err
@@ -98,7 +100,7 @@ func readCases(path string) ([]eval.Case, error) {
 // ask makes each case's card the way Gordi does: the message after the reply before it, the
 // case's own session left out, past sessions held to before the case. One at a time, so the library isn't asked
 // for more than a person would.
-func ask(ctx context.Context, library string, cases []eval.Case, search bool) []eval.Card {
+func ask(ctx context.Context, library string, cases []eval.Case, search bool, floor, bookFloor float64) []eval.Card {
 	cards := make([]eval.Card, 0, len(cases))
 	for _, c := range cases {
 		r := recall.New(library, "")
@@ -106,6 +108,7 @@ func ask(ctx context.Context, library string, cases []eval.Case, search bool) []
 		r.Exclude = c.Session
 		r.Until = c.At               // what was said after the turn wasn't there to find
 		r.Timeout = 30 * time.Second // a cold embedder is slow; a turn would give up sooner, a score shouldn't
+		r.RerankFloor, r.RerankBookFloor = floor, bookFloor
 		var res recall.Result
 		if search {
 			res = r.Search(ctx, c.Message)
