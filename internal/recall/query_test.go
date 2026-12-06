@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -130,6 +131,11 @@ func TestSearch_takesTheQueryAsTypedAndTheShelf(t *testing.T) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		switch {
+		case r.URL.Path == "/search" && body["in"] == "docs":
+			_ = json.NewEncoder(w).Encode([]CodeHit{
+				{BookID: "obs/docs/direction.md", Line: 3, Name: "Picked lines", Text: "serving, training platform", Score: .74, Match: "both"},
+				{BookID: "obs/README.md", Line: 9, Name: "Unrelated", Text: "x", Score: .6, Match: "words"},
+			})
 		case r.URL.Path == "/search" && body["in"] == "all":
 			shelfBody = body
 			_ = json.NewEncoder(w).Encode([]ShelfHit{
@@ -147,6 +153,9 @@ func TestSearch_takesTheQueryAsTypedAndTheShelf(t *testing.T) {
 	if shelfBody == nil || shelfBody["query"] != "merged" || shelfBody["limit"] != float64(DefaultShelfHits*sessionAsk) {
 		t.Fatalf("shelf request %v", shelfBody)
 	}
+	if res.DocHits != 1 || !strings.Contains(res.Text, "## From the docs\n\n- obs/docs/direction.md:3 Picked lines\n  serving, training platform") {
+		t.Errorf("docs: %d hits\n%s", res.DocHits, res.Text)
+	}
 	if res.ShelfHits != 2 || res.CodeHits != 1 || !strings.HasPrefix(res.Text, "# Search\n\nThe library's hits for the search \"merged\".") ||
 		!strings.Contains(res.Text, "## From the books and notes\n\n- some-author_a-book #46\n  System 1 and System 2\n- note a-note\n  a note's words") {
 		t.Errorf("card %+v\n%s", res, res.Text)
@@ -155,7 +164,7 @@ func TestSearch_takesTheQueryAsTypedAndTheShelf(t *testing.T) {
 	for _, h := range res.Hits {
 		ids = append(ids, h.ID)
 	}
-	if strings.Join(ids, " ") != "code:gordi/internal/runtime/compactbase.go:60 book:some-author_a-book#46 note:a-note" {
+	if strings.Join(ids, " ") != "code:gordi/internal/runtime/compactbase.go:60 doc:obs/docs/direction.md:3 book:some-author_a-book#46 note:a-note" {
 		t.Errorf("hits %v", ids)
 	}
 	if r := recaller(srv.URL).Search(context.Background(), "   "); r.Text != "" || r.Query != "" {
@@ -223,6 +232,51 @@ func TestShelfKeeps(t *testing.T) {
 	} {
 		if shelfKeeps(c.h) != c.keep {
 			t.Errorf("shelfKeeps(%+v) = %v", c.h, !c.keep)
+		}
+	}
+}
+
+// TestSearch_noDocsOnTheLibraryIsNoFailure: a library without a docs channel answers 404; the
+// search still succeeds, without docs.
+func TestSearch_noDocsOnTheLibraryIsNoFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		switch {
+		case body["in"] == "docs":
+			http.Error(w, "no docs are set up", http.StatusNotFound)
+		case r.URL.Path == "/search":
+			_ = json.NewEncoder(w).Encode(someCode[:1])
+		default:
+			_ = json.NewEncoder(w).Encode([]SessionHit{})
+		}
+	}))
+	defer srv.Close()
+	res := recaller(srv.URL).Search(context.Background(), "compaction")
+	if res.Err != nil || res.DocHits != 0 || res.CodeHits != 1 {
+		t.Errorf("err %v, docs %d, code %d", res.Err, res.DocHits, res.CodeHits)
+	}
+}
+
+// TestCard_asksForNoDocs: the automatic card doesn't search the docs; only a search does.
+func TestCard_asksForNoDocs(t *testing.T) {
+	var (
+		mu  sync.Mutex
+		ins []any
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock() // code and sessions are asked at once
+		ins = append(ins, body["in"])
+		mu.Unlock()
+		_, _ = w.Write([]byte("[]"))
+	}))
+	defer srv.Close()
+	recaller(srv.URL).Card(context.Background(), "why does compaction keep a quarter?", "")
+	for _, in := range ins {
+		if in == "docs" {
+			t.Error("the card searched the docs")
 		}
 	}
 }
