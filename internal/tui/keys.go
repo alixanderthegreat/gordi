@@ -18,6 +18,12 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case tea.KeyCtrlP:
 			return m.togglePanel()
 		}
+		if msg.Type == tea.KeyCtrlF {
+			return m.toggleSearch()
+		}
+		if m.searchFocus {
+			return m.handleSearchKey(msg)
+		}
 		if m.completing() {
 			if next, cmd, used := m.handleCompleteKey(msg); used {
 				return next, cmd

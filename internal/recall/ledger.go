@@ -26,6 +26,7 @@ type Entry struct {
 	Chars   int       `json:"chars"` // the card's length
 	MS      int64     `json:"ms"`
 	Failed  bool      `json:"failed,omitempty"` // the library answered in part or not at all
+	Search  bool      `json:"search,omitempty"` // asked for in the search box, not looked up for a message
 }
 
 // EntryOf is res, the lookup for message, as a ledger line.
