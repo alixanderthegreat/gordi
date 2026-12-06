@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/journal"
+	"github.com/alixanderthegreat/gordi/internal/live"
 	"github.com/alixanderthegreat/gordi/internal/paths"
 	"github.com/alixanderthegreat/gordi/internal/recall"
 )
@@ -62,7 +63,17 @@ func (loop *ConversationLoop) Search(ctx context.Context, query string) recall.R
 	s := *loop.Searcher // a copy: a search may run while a turn's lookup does
 	s.Exclude = LibrarySessionID(session)
 	trail, _ := loop.Journal.Trail(query, trailSteps) // your own trail first; a busy journal is no trail
+	liveHits := make(chan []live.Hit, 1)
+	go func() { // what's true now, asked beside the library; whatever isn't back in time isn't shown
+		hits, _ := loop.Gitea.Search(ctx, query)
+		liveHits <- hits
+	}()
 	res := s.Search(ctx, query)
+	lh := <-liveHits
+	res.Text = withLive(res.Text, query, lh)
+	for _, h := range lh {
+		res.Hits = append(res.Hits, recall.Hit{ID: h.ID})
+	}
 	res.Text = withTrail(res.Text, query, trail)
 	now := time.Now()
 	e := recall.EntryOf(now, session, s.Repo, query, res)
@@ -119,6 +130,29 @@ func withTrail(card, query string, steps []journal.Step) string {
 	}
 	head, rest, _ := strings.Cut(card, "\n\n## ")
 	return head + "\n\n" + trail + "\n\n## " + rest
+}
+
+// withLive puts what's true right now - the issues and pull requests the search names - ahead of the
+// library's hits on a search's card.
+func withLive(card, query string, hits []live.Hit) string {
+	if len(hits) == 0 {
+		return card
+	}
+	var b strings.Builder
+	b.WriteString("## Live\n\n")
+	for _, h := range hits {
+		kind, ref, _ := strings.Cut(h.ID, ":")
+		if kind == "pull" {
+			kind = "PR"
+		}
+		fmt.Fprintf(&b, "- %s %s, %s: %s (updated %s)\n", ref, kind, h.State, strings.Join(strings.Fields(h.Title), " "), h.Updated.Local().Format("2006-01-02"))
+	}
+	section := strings.TrimRight(b.String(), "\n")
+	if card == "" {
+		return "# Search\n\nThe live results for the search \"" + strings.Join(strings.Fields(query), " ") + "\"; the library found nothing.\n\n" + section
+	}
+	head, rest, _ := strings.Cut(card, "\n\n## ")
+	return head + "\n\n" + section + "\n\n## " + rest
 }
 
 // takeSearched is the search waiting for the next message, once.

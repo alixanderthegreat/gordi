@@ -12,6 +12,7 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/api"
 	gctx "github.com/alixanderthegreat/gordi/internal/context"
 	"github.com/alixanderthegreat/gordi/internal/journal"
+	"github.com/alixanderthegreat/gordi/internal/live"
 	"github.com/alixanderthegreat/gordi/internal/mcp"
 	"github.com/alixanderthegreat/gordi/internal/permissions"
 	"github.com/alixanderthegreat/gordi/internal/recall"
@@ -41,6 +42,7 @@ type ConversationLoop struct {
 	RecallLedger string            // where each lookup's hits are written down; "": nowhere
 	Searcher     *recall.Recaller  // the search box's; nil: no library to search
 	Journal      *journal.Journal  // Gordi's own record of turns, searches and hits (journal); nil: none kept
+	Gitea        *live.Gitea       // the search's live side: Gitea's issues and PRs, as tea's default login; nil: none
 
 	repeats      repeatGuard      // the same call giving the same result again (repeat.go)
 	shellNotes   []string         // ! commands since the last message (shell_notes.go)
@@ -85,6 +87,9 @@ func NewConversationLoop(cfg *Config, client api.APIClient) *ConversationLoop {
 	if loop.Recall != nil || loop.Searcher != nil {
 		loop.RecallLedger = recallLedger()
 		loop.Journal = gordiJournal()
+		if home, err := os.UserHomeDir(); err == nil && loop.Searcher != nil {
+			loop.Gitea = live.GiteaFromTea(live.TeaConfig(home))
+		}
 	}
 	return loop
 }

@@ -14,6 +14,7 @@ require (
 	github.com/kyokomi/emoji/v2 v2.2.13
 	github.com/mattn/go-runewidth v0.0.19
 	github.com/rivo/uniseg v0.4.7
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
