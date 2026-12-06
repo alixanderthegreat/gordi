@@ -121,7 +121,7 @@ func TestViews(t *testing.T) {
 		t.Skip("panel always shown at this size")
 	}
 	v := plain(m.View())
-	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=send  Alt+Enter=newline  Shift+Tab=mode  ?=help", "Session: ", "> "} {
+	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=send  Alt+Enter=newline  Ctrl+F=search  Shift+Tab=mode  ?=help", "Session: ", "> "} {
 		if !strings.Contains(v, w) {
 			t.Errorf("chat view lacks %q", w)
 		}
@@ -153,8 +153,8 @@ func TestViews(t *testing.T) {
 
 	m.state = stateInput
 	h := m.height
-	if got := m.viewportHeight(); got != h-7 {
-		t.Errorf("viewport height %d, want %d", got, h-7)
+	if got := m.viewportHeight(); got != h-9 { // the search box and its rule take two rows
+		t.Errorf("viewport height %d, want %d", got, h-9)
 	}
 	m.height = 3
 	if m.viewportHeight() != 1 {

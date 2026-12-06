@@ -43,8 +43,12 @@ func TestSearchBox_sitsAboveTheChat(t *testing.T) {
 	if s < 0 || c < 0 || s > c {
 		t.Errorf("search at %d, chat at %d:\n%s", s, c, v)
 	}
-	if !strings.Contains(v, "Ctrl+F=search") {
+	if !m.avatarShown() && !strings.Contains(v, "Ctrl+F=search") {
 		t.Error("the hint line doesn't name Ctrl+F")
+	}
+	m.state = stateHelp
+	if !strings.Contains(plain(m.View()), "Ctrl+F") {
+		t.Error("help doesn't name Ctrl+F")
 	}
 }
 
