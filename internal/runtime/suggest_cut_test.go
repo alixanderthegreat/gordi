@@ -73,3 +73,21 @@ func TestSuggestionAsksLikeTheTurn(t *testing.T) {
 		t.Error("the suggestion isn't read-only on the cache: the next turn would lose its cached prompt")
 	}
 }
+
+func TestSplitSuggestion(t *testing.T) {
+	for in, want := range map[string]Suggestion{
+		"check the worker's log\n? worker deploy queue-ok":           {"check the worker's log", "worker deploy queue-ok"},
+		"<think>hmm</think>\n\nrun the tests\n\n?   flaky race test": {"run the tests", "flaky race test"},
+		"? only a search":               {"", "only a search"},
+		"only a message":                {"only a message", ""},
+		"":                              {},
+		"\"quoted\"\n? \"also quoted\"": {"quoted", "also quoted"},
+	} {
+		if got := splitSuggestion(in); got != want {
+			t.Errorf("splitSuggestion(%q) = %+v, want %+v", in, got, want)
+		}
+	}
+	if !strings.Contains(suggestAsk, `starting with "? "`) || !strings.Contains(briefAsk, `starting with "? "`) {
+		t.Error("both asks should ask for the next search")
+	}
+}

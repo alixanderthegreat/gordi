@@ -15,7 +15,12 @@ const suggestAsk = "[Not from the user: a side request from the interface.] " +
 	"Write the user's most likely next message to the assistant, as the user would type it: " +
 	"one line of at most 20 words, in the user's voice, not the assistant's - don't answer or " +
 	"carry on the assistant's reply. No quotes, no explanation. If you can't tell, write nothing. " +
-	"Don't call a tool."
+	searchAsk + "Don't call a tool."
+
+// searchAsk asks, in the same request, for the search that would help next (greatproject #1625):
+// the box searches before it chats, so the model's next search is as useful as its next message.
+const searchAsk = "Then, on a second line starting with \"? \", the few words the user would most likely " +
+	"search their own code, notes and past conversations for next; leave it out if nothing would help. "
 
 // thinkRE is a reasoning model's thinking, when a server leaves it in the text.
 var thinkRE = regexp.MustCompile(`(?s)<think>.*?</think>`)
@@ -34,8 +39,20 @@ const suggestMaxTokens = 1024
 // the whole conversation.
 // messages is a copy taken when the turn ended; the loop's own history is not touched.
 func (loop *ConversationLoop) SuggestNext(ctx context.Context, messages []api.Message) (string, error) {
+	sg, err := loop.SuggestNextWithSearch(ctx, messages)
+	return sg.Message, err
+}
+
+// Suggestion is what the model expects next: the message, and the search (greatproject #1625).
+type Suggestion struct {
+	Message string
+	Search  string
+}
+
+// SuggestNextWithSearch is SuggestNext with the search the model expects next, from the same request.
+func (loop *ConversationLoop) SuggestNextWithSearch(ctx context.Context, messages []api.Message) (Suggestion, error) {
 	if len(messages) == 0 || messages[len(messages)-1].Role != "assistant" {
-		return "", nil
+		return Suggestion{}, nil
 	}
 	ask := api.Message{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: suggestAsk}}}
 	req := api.CreateMessageRequest{
@@ -50,13 +67,13 @@ func (loop *ConversationLoop) SuggestNext(ctx context.Context, messages []api.Me
 	}
 	ch, err := loop.Client.StreamResponse(ctx, req)
 	if err != nil {
-		return "", err
+		return Suggestion{}, err
 	}
 	text, cut, err := collectSuggestion(ch)
 	if err != nil || cut {
-		return "", err // a suggestion cut off by the token limit is never shown half-written
+		return Suggestion{}, err // a suggestion cut off by the token limit is never shown half-written
 	}
-	return cleanSuggestion(text), nil
+	return splitSuggestion(text), nil
 }
 
 // briefAsk is the side request after a search (greatproject #1625): the loop's third step, the
@@ -66,18 +83,24 @@ const briefAsk = "[Not from the user: a side request from the interface.] " +
 	"The user just searched their library for %q and saw these results:\n\n%s\n\n" +
 	"Write the message the user would most likely send the assistant next, about these results, as " +
 	"the user would type it: one line of at most 20 words, in the user's voice. Don't answer it. " +
-	"No quotes, no explanation. If you can't tell, write nothing. Don't call a tool."
+	"No quotes, no explanation. If you can't tell, write nothing. " + searchAsk + "Don't call a tool."
 
 // SuggestBrief drafts the message a search's results suggest sending, or "" when there's none: like
 // SuggestNext, on top of the conversation and read-only on the cache, with the results in the ask.
 // messages is a copy; it may be empty, at the start of a session.
 func (loop *ConversationLoop) SuggestBrief(ctx context.Context, messages []api.Message, query, results string) (string, error) {
+	sg, err := loop.SuggestBriefWithSearch(ctx, messages, query, results)
+	return sg.Message, err
+}
+
+// SuggestBriefWithSearch is SuggestBrief with the search the results suggest running next.
+func (loop *ConversationLoop) SuggestBriefWithSearch(ctx context.Context, messages []api.Message, query, results string) (Suggestion, error) {
 	if strings.TrimSpace(results) == "" {
-		return "", nil
+		return Suggestion{}, nil
 	}
 	ask := api.Message{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: fmt.Sprintf(briefAsk, query, results)}}}
 	if n := len(messages); n > 0 && messages[n-1].Role == "user" {
-		return "", nil // a turn is mid-way: its own reply comes first
+		return Suggestion{}, nil // a turn is mid-way: its own reply comes first
 	}
 	req := api.CreateMessageRequest{
 		Model:     loop.Config.Model,
@@ -91,13 +114,13 @@ func (loop *ConversationLoop) SuggestBrief(ctx context.Context, messages []api.M
 	}
 	ch, err := loop.Client.StreamResponse(ctx, req)
 	if err != nil {
-		return "", err
+		return Suggestion{}, err
 	}
 	text, cut, err := collectSuggestion(ch)
 	if err != nil || cut {
-		return "", err
+		return Suggestion{}, err
 	}
-	return cleanSuggestion(text), nil
+	return splitSuggestion(text), nil
 }
 
 // collectSuggestion is the reply's text, and whether the server stopped it at the token limit.
@@ -143,4 +166,24 @@ func cleanSuggestion(s string) string {
 		return line
 	}
 	return ""
+}
+
+// splitSuggestion reads the reply's two lines: the next message, and after "?" the next search;
+// either may be missing.
+func splitSuggestion(text string) Suggestion {
+	var sg Suggestion
+	text = thinkRE.ReplaceAllString(text, "")
+	for _, line := range strings.Split(text, "\n") {
+		t := strings.TrimSpace(line)
+		if q, ok := strings.CutPrefix(t, "?"); ok {
+			if sg.Search == "" {
+				sg.Search = cleanSuggestion(q)
+			}
+			continue
+		}
+		if sg.Message == "" && t != "" {
+			sg.Message = cleanSuggestion(t)
+		}
+	}
+	return sg
 }

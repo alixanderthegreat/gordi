@@ -99,10 +99,10 @@ func (m Model) briefCmd(query, results string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		text, err := loop.SuggestBrief(ctx, msgs, query, results)
+		sg, err := loop.SuggestBriefWithSearch(ctx, msgs, query, results)
 		if err != nil {
 			return nil
 		}
-		return suggestionMsg{gen: gen, text: text}
+		return suggestionMsg{gen: gen, text: sg.Message, search: sg.Search}
 	}
 }
