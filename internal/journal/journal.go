@@ -25,8 +25,9 @@ const (
 	LabelTurn   = "turn"
 	LabelSearch = "search"
 	LabelHit    = "hit"
-	LabelTold   = "told"  // something the person told the library with "+"
-	LabelWrote  = "wrote" // a free write (".") into the conversation, no model called
+	LabelTold   = "told"   // something the person told the library with "+"
+	LabelWrote  = "wrote"  // a free write (".") into the conversation, no model called
+	LabelUntold = "untold" // a note the person took out of the library with "-"
 
 	EdgeFound    = "found"    // search -> hit: what the search box showed
 	EdgeCarried  = "carried"  // turn -> hit: on the card that went with the message
@@ -115,6 +116,19 @@ func (j *Journal) RecordTold(t Told) error {
 	return j.with(func(g *gordian.Graph) error {
 		_, err := g.AddIndexedNode(LabelTold, map[string]any{
 			"session": t.Session, "at": t.At.UTC().Format(time.RFC3339Nano), "kind": t.Kind, "title": t.Title, "text": t.Text,
+		}, "session")
+		return err
+	})
+}
+
+// RecordUntold writes that a note was taken out of the library.
+func (j *Journal) RecordUntold(at time.Time, session, note string) error {
+	if j == nil {
+		return nil
+	}
+	return j.with(func(g *gordian.Graph) error {
+		_, err := g.AddIndexedNode(LabelUntold, map[string]any{
+			"session": session, "at": at.UTC().Format(time.RFC3339Nano), "text": note,
 		}, "session")
 		return err
 	})
@@ -244,7 +258,7 @@ func (j *Journal) Trail(query string, limit int) ([]Step, error) {
 	}
 	var steps []Step
 	err := j.with(func(g *gordian.Graph) error {
-		for _, label := range []string{LabelSearch, LabelTurn, LabelTold, LabelWrote} {
+		for _, label := range []string{LabelSearch, LabelTurn, LabelTold, LabelWrote, LabelUntold} {
 			nodes, err := g.AllNodes(label)
 			if err != nil {
 				return err
@@ -254,7 +268,7 @@ func (j *Journal) Trail(query string, limit int) ([]Step, error) {
 				switch label {
 				case LabelTurn:
 					text = str(n.Props, "message")
-				case LabelTold, LabelWrote:
+				case LabelTold, LabelWrote, LabelUntold:
 					text = str(n.Props, "text")
 				}
 				score := shared(words, Words(text))

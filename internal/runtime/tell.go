@@ -21,6 +21,7 @@ import (
 //	+ some text      a note, titled from its first line, tagged gordi and told
 //	+ path/to/x.md   a note, from the file
 //	+ path/to/x.txt  a book
+//	- a note         takes it out again (Untell), by its name or its title
 //
 // It goes through the library's own client (library_cli), which writes the note into the notes
 // repo, commits and pushes it, and has the library index it.
@@ -91,6 +92,39 @@ func (loop *ConversationLoop) Tell(ctx context.Context, input string) (string, e
 	_ = loop.Journal.RecordTold(journal.Told{At: now, Session: session, Kind: kind, Title: title, Text: input})
 	if said == "" {
 		said = "saved"
+	}
+	return said, nil
+}
+
+// Untell takes a note out of the library ("-"): by its name or its title, as "+" gave it. The
+// client removes the file, commits and pushes the removal, and has the library re-read; git keeps
+// the note, so a revert brings it back. The journal records it beside the tells.
+func (loop *ConversationLoop) Untell(ctx context.Context, note string) (string, error) {
+	note = strings.TrimSpace(note)
+	if note == "" {
+		return "", errors.New("name the note to take out")
+	}
+	cli := loop.libraryCLI()
+	if cli == "" {
+		return "", ErrNoLibraryCLI
+	}
+	ctx, cancel := context.WithTimeout(ctx, tellTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, cli, "note", "rm", note).CombinedOutput()
+	said := lastLine(string(out))
+	if err != nil {
+		if said == "" {
+			said = err.Error()
+		}
+		return "", fmt.Errorf("the library kept it: %s", said)
+	}
+	session := ""
+	if loop.Session != nil {
+		session = loop.Session.ID
+	}
+	_ = loop.Journal.RecordUntold(loop.clock(), session, note)
+	if said == "" {
+		said = "removed"
 	}
 	return said, nil
 }

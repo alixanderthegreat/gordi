@@ -119,3 +119,32 @@ func TestTellTitle(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// TestUntell: "-" runs the client's note rm with what was typed, and the journal's trail says the
+// note was taken out; a refusal says the library kept it.
+func TestUntell(t *testing.T) {
+	cli, argsFile := fakeLibraryCLI(t, false)
+	loop := tellingLoop(t, cli)
+	said, err := loop.Untell(context.Background(), "  We decided the library stays global ")
+	if err != nil || said != "note added: some-note" {
+		t.Fatalf("said %q, %v", said, err)
+	}
+	raw, _ := os.ReadFile(argsFile)
+	if got := strings.TrimSpace(string(raw)); got != "note\nrm\nWe decided the library stays global" {
+		t.Errorf("args %q", got)
+	}
+	steps, _ := loop.Journal.Trail("library global", 5)
+	if len(steps) != 1 || steps[0].Kind != journal.LabelUntold {
+		t.Fatalf("trail %+v; want the removal", steps)
+	}
+	if got := withTrail("# Search\n\nhead.\n\n## Code\n\nx", "q", steps); !strings.Contains(got, "you took out of the library: We decided") {
+		t.Errorf("card %q", got)
+	}
+	if _, err := loop.Untell(context.Background(), " "); err == nil {
+		t.Error("an empty name should be refused")
+	}
+	failing, _ := fakeLibraryCLI(t, true)
+	if _, err := tellingLoop(t, failing).Untell(context.Background(), "x"); err == nil || !strings.Contains(err.Error(), "the library kept it") {
+		t.Errorf("refusal: %v", err)
+	}
+}

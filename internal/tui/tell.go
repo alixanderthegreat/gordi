@@ -10,7 +10,10 @@ import (
 // tell.go: "+" in the box (greatproject #1625) - the loop's TELL, as "?" is its ASK. What's told
 // goes to the global library through its client (runtime.Tell), and Gordi's journal notes it.
 
-const tellMark = "+"
+const (
+	tellMark   = "+"
+	untellMark = "-" // takes a note out of the library, by its name or title
+)
 
 // tellDoneMsg is a finished tell.
 type tellDoneMsg struct {
@@ -29,6 +32,21 @@ func (m Model) startTell(text string) (tea.Model, tea.Cmd) {
 	loop := m.loop
 	return m, func() tea.Msg {
 		said, err := loop.Tell(context.Background(), text)
+		return tellDoneMsg{said, err}
+	}
+}
+
+// startUntell shows the note being taken out and asks the library's client to remove it.
+func (m Model) startUntell(note string) (tea.Model, tea.Cmd) {
+	if note == "" || m.loop == nil {
+		return m, nil
+	}
+	m.viewBuf += searchLabelStyle.Render("- "+note) + "\n"
+	m = m.refreshViewport()
+	m.viewport.GotoBottom()
+	loop := m.loop
+	return m, func() tea.Msg {
+		said, err := loop.Untell(context.Background(), note)
 		return tellDoneMsg{said, err}
 	}
 }

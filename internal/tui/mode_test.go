@@ -17,6 +17,7 @@ func TestMode_markShowsOnce(t *testing.T) {
 		{"!ls -la", "!", "ls -la", "!ls -la", "shell"},
 		{"/help", "/", "help", "/help", "command"},
 		{"+ a note", "+", "a note", "+ a note", "tell"},
+		{"- a note", "-", "a note", "- a note", "untell"},
 		{"? why", "?", "why", "? why", "search"},
 		{"why", "", "why", "why", "search"},
 	} {

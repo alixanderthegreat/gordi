@@ -8,7 +8,7 @@ import "strings"
 // box drops the mode; send puts the mark back in front and routes the line as before (search.go).
 
 // modeMarks are the marks that become a mode.
-const modeMarks = "?>!/+."
+const modeMarks = "?>!/+-."
 
 // input is the whole line as route reads it: the mode's mark, then the text.
 func (m Model) input() string {
