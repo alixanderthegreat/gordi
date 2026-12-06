@@ -19,8 +19,9 @@ type HitUse struct {
 // nothing, and the latest things told (+) and taken out (-), newest first.
 type Usage struct {
 	Hits  []HitUse
-	Empty []Step // searches since, with no hit
-	Told  []Step // kind told or untold, newest first, at most 10
+	Empty []Step    // searches since, with no hit
+	Told  []Step    // kind told or untold, newest first, at most 10
+	Began time.Time // the journal's first record; zero when it has none
 }
 
 // Usage reads the journal for /brain. A hit counts the searches and turns since that found or
@@ -31,6 +32,17 @@ func (j *Journal) Usage(since time.Time) (Usage, error) {
 		return u, nil
 	}
 	err := j.with(func(g *gordian.Graph) error {
+		for _, label := range []string{LabelSearch, LabelTurn, LabelTold, LabelWrote, LabelUntold} {
+			nodes, err := g.AllNodes(label)
+			if err != nil {
+				return err
+			}
+			for _, n := range nodes {
+				if at, err := time.Parse(time.RFC3339Nano, str(n.Props, "at")); err == nil && (u.Began.IsZero() || at.Before(u.Began)) {
+					u.Began = at
+				}
+			}
+		}
 		hits, err := g.AllNodes(LabelHit)
 		if err != nil {
 			return err
