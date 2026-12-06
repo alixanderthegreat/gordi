@@ -144,7 +144,7 @@ func TestSearch_takesTheQueryAsTypedAndTheShelf(t *testing.T) {
 	}))
 	defer srv.Close()
 	res := recaller(srv.URL).Search(context.Background(), "  merged  ") // an acknowledgement, but asked for
-	if shelfBody == nil || shelfBody["query"] != "merged" || shelfBody["limit"] != float64(DefaultShelfHits) {
+	if shelfBody == nil || shelfBody["query"] != "merged" || shelfBody["limit"] != float64(DefaultShelfHits*sessionAsk) {
 		t.Fatalf("shelf request %v", shelfBody)
 	}
 	if res.ShelfHits != 2 || res.CodeHits != 1 || !strings.HasPrefix(res.Text, "# Search\n\nThe library's hits for the search \"merged\".") ||
@@ -169,5 +169,58 @@ func TestCard_holdsTheShelfBack(t *testing.T) {
 	recaller(lib.server(t).URL).Card(context.Background(), "why does compaction keep a quarter?", "")
 	if b := lib.bodies["/search"]; b["in"] != "code" {
 		t.Errorf("the card's /search was %v; want code only", b)
+	}
+}
+
+// TestSearch_shelfKeepsWordsAndStrongPassages: a search for "rollback" got two one-word scraps
+// and two unrelated notes, all by meaning alone (2026-12-05). A book or note hit needs the words,
+// or a real passage close in meaning; the scraps and the weak notes go, and the card still fills
+// from the rest.
+func TestSearch_shelfKeepsWordsAndStrongPassages(t *testing.T) {
+	long := strings.Repeat("a passage about undoing a change ", 10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		switch {
+		case r.URL.Path == "/search" && body["in"] == "all":
+			_ = json.NewEncoder(w).Encode([]ShelfHit{
+				{BookID: "a-note", Text: "Velocity mismatch, at length. " + long, Score: .656, Kind: "note", Match: "meaning"},
+				{BookID: "kahneman", Index: 425, Text: "background.", Score: .756, Kind: "book", Match: "meaning"},
+				{BookID: "aima", Index: 1, Text: "cover", Score: .752, Kind: "book", Match: "meaning"},
+				{BookID: "ops", Index: 7, Text: "how a rollback works", Score: .5, Kind: "book", Match: "exact"},
+				{BookID: "ops", Index: 9, Text: long, Score: .72, Kind: "book", Match: "meaning"},
+			})
+		case r.URL.Path == "/search":
+			_ = json.NewEncoder(w).Encode([]CodeHit{})
+		default:
+			_ = json.NewEncoder(w).Encode([]SessionHit{})
+		}
+	}))
+	defer srv.Close()
+	res := recaller(srv.URL).Search(context.Background(), "rollback")
+	ids := []string{}
+	for _, h := range res.Hits {
+		ids = append(ids, h.ID)
+	}
+	if strings.Join(ids, " ") != "book:ops#7 book:ops#9" {
+		t.Errorf("shelf hits %v; want the one with the word and the strong real passage", ids)
+	}
+}
+
+func TestShelfKeeps(t *testing.T) {
+	long := strings.Repeat("x", shelfMinChars)
+	for _, c := range []struct {
+		h    ShelfHit
+		keep bool
+	}{
+		{ShelfHit{Match: "exact", Text: "cover", Score: .1}, true},
+		{ShelfHit{Match: "both", Text: "cover", Score: .1}, true},
+		{ShelfHit{Match: "meaning", Text: "background.", Score: .9}, false},
+		{ShelfHit{Match: "meaning", Text: long, Score: shelfMeaningFloor - .01}, false},
+		{ShelfHit{Match: "meaning", Text: long, Score: shelfMeaningFloor}, true},
+	} {
+		if shelfKeeps(c.h) != c.keep {
+			t.Errorf("shelfKeeps(%+v) = %v", c.h, !c.keep)
+		}
 	}
 }
