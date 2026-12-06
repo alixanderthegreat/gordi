@@ -133,8 +133,8 @@ func TestSearch_takesTheQueryAsTypedAndTheShelf(t *testing.T) {
 		case r.URL.Path == "/search" && body["in"] == "all":
 			shelfBody = body
 			_ = json.NewEncoder(w).Encode([]ShelfHit{
-				{BookID: "some-author_a-book", Index: 46, Text: "System 1 and System 2", Score: .7, Kind: "book"},
-				{BookID: "a-note", Text: "a note's words", Score: .6, Kind: "note"},
+				{BookID: "some-author_a-book", Index: 46, Text: "System 1 and System 2", Score: .7, Kind: "book", Match: "exact"},
+				{BookID: "a-note", Text: "a note's words", Score: .6, Kind: "note", Match: "exact"},
 			})
 		case r.URL.Path == "/search":
 			_ = json.NewEncoder(w).Encode(someCode[:1])
@@ -187,7 +187,8 @@ func TestSearch_shelfKeepsWordsAndStrongPassages(t *testing.T) {
 				{BookID: "a-book", Index: 425, Text: "background.", Score: .756, Kind: "book", Match: "meaning"},
 				{BookID: "another-book", Index: 1, Text: "cover", Score: .752, Kind: "book", Match: "meaning"},
 				{BookID: "ops", Index: 7, Text: "how a rollback works", Score: .5, Kind: "book", Match: "exact"},
-				{BookID: "ops", Index: 9, Text: long, Score: .72, Kind: "book", Match: "meaning"},
+				{BookID: "ops", Index: 9, Text: long, Score: .76, Kind: "book", Match: "meaning"},
+				{BookID: "ops", Index: 11, Text: long, Score: .73, Kind: "book", Match: "both"},
 			})
 		case r.URL.Path == "/search":
 			_ = json.NewEncoder(w).Encode([]CodeHit{})
@@ -213,7 +214,9 @@ func TestShelfKeeps(t *testing.T) {
 		keep bool
 	}{
 		{ShelfHit{Match: "exact", Text: "cover", Score: .1}, true},
-		{ShelfHit{Match: "both", Text: "cover", Score: .1}, true},
+		{ShelfHit{Match: "both", Text: "cover", Score: .1}, false},
+		{ShelfHit{Match: "words", Text: long, Score: .72}, false},
+		{ShelfHit{Match: "both", Text: long, Score: shelfMeaningFloor}, true},
 		{ShelfHit{Match: "meaning", Text: "background.", Score: .9}, false},
 		{ShelfHit{Match: "meaning", Text: long, Score: shelfMeaningFloor - .01}, false},
 		{ShelfHit{Match: "meaning", Text: long, Score: shelfMeaningFloor}, true},

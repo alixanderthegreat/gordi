@@ -98,8 +98,13 @@ func TestChatMarkSends(t *testing.T) {
 	}
 	m.textarea.SetValue("> hello there")
 	next, _ := m.handleSubmit()
-	if m = next.(Model); m.state != stateBusy || !strings.Contains(plain(m.viewBuf), "You: hello there") {
-		t.Errorf("> message: state %v, view %q", m.state, plain(m.viewBuf))
+	if m = next.(Model); m.state != stateBusy || !strings.Contains(plain(m.md.expand(m.viewBuf, 120)), "hello there") {
+		t.Errorf("> message: state %v, view %q", m.state, plain(m.md.expand(m.viewBuf, 120)))
+	}
+	if m.streamCancel != nil {
+		m.streamCancel()
+		for range m.streamChan {
+		}
 	}
 }
 
