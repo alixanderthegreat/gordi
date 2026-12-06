@@ -210,6 +210,9 @@ func TestWebSearchDDG(t *testing.T) {
 	if form != "POST go tools" {
 		t.Errorf("request %q", form)
 	}
+	if engine, res, err := SearchWeb("go tools", 1); engine != "DuckDuckGo" || err != nil || len(res) != 1 || res[0].URL != "https://example.com/one" {
+		t.Errorf("SearchWeb = %q %+v %v", engine, res, err)
+	}
 }
 
 func TestWebSearchBrave(t *testing.T) {
@@ -235,6 +238,9 @@ func TestWebSearchBrave(t *testing.T) {
 	out, err := ExecuteWebSearch(map[string]any{"query": "q1", "num_results": float64(50)})
 	if err != nil || out != "Search results for: q1\n\n1. T\n   https://t.example\n   D" {
 		t.Errorf("brave: %q %v", out, err)
+	}
+	if engine, _, err := SearchWeb("q1", 20); engine != "Brave" || err != nil {
+		t.Errorf("SearchWeb engine %q %v", engine, err)
 	}
 	if got != "q1|20|k123" {
 		t.Errorf("brave request %q (count clamps to 20)", got)

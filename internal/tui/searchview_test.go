@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/alixanderthegreat/gordi/internal/recall"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // TestRenderSearchView: your trail first, then work, code, notes; each code line where, name, and
@@ -26,5 +27,22 @@ func TestRenderSearchView(t *testing.T) {
 			t.Fatalf("%q missing or out of order in:\n%s", want, got)
 		}
 		at += i + len(want)
+	}
+}
+
+// TestRenderWebView: an "@" search shows the engine, then each page's host and title and its snippet's line,
+// and none of the library's empty kinds.
+func TestRenderWebView(t *testing.T) {
+	out := ansi.Strip(renderSearchView(recall.View{Query: "q", Engine: "DuckDuckGo", Web: []recall.Item{
+		{Where: "example.com", Name: "A page", Summary: "What it says."},
+		{Where: "example.org", Name: "Bare"},
+	}}))
+	for _, want := range []string{"The web (DuckDuckGo)", "example.com  A page", "What it says.", "example.org  Bare"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("view lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Nothing in") {
+		t.Errorf("a web view lists the library's empty kinds:\n%s", out)
 	}
 }

@@ -27,11 +27,13 @@ type View struct {
 	Query                          string
 	Trail, Work, Code, Docs, Notes []Item
 	Said                           []Item // past sessions
+	Web                            []Item // an "@" search: outside pages, Where their host, Name their title
+	Engine                         string // the engine the web search asked; "" for a library search
 }
 
 // Empty reports whether the view holds nothing.
 func (v View) Empty() bool {
-	return len(v.Trail)+len(v.Work)+len(v.Code)+len(v.Docs)+len(v.Notes)+len(v.Said) == 0
+	return len(v.Trail)+len(v.Work)+len(v.Code)+len(v.Docs)+len(v.Notes)+len(v.Said)+len(v.Web) == 0
 }
 
 // SortWork puts open work first, then the rest, each newest first.

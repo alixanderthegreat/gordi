@@ -21,6 +21,7 @@ import (
 //	-              take a note out of the library, by its name or title (tell.go); a private note first
 //	*              a private note: Gordi's journal alone, never the library (tell.go)
 //	.              free writing: into the conversation, no model called (write.go)
+//	@              search the web: as "?", but the query leaves the machine, so only when asked (runtime websearch.go)
 //
 // That's the loop on the board - search, see, brief, act, record - typed. After a search the model
 // drafts the brief, the message the hits suggest sending, as ghost text after "> ": Tab takes it
@@ -29,6 +30,7 @@ import (
 const (
 	chatMark      = ">"
 	searchMark    = "?"
+	webMark       = "@"
 	searchTimeout = 30 * time.Second
 )
 
@@ -51,6 +53,8 @@ func route(text string) (kind, rest string) {
 		return "chat", strings.TrimSpace(text[len(chatMark):])
 	case strings.HasPrefix(text, searchMark):
 		return "search", strings.TrimSpace(text[len(searchMark):])
+	case strings.HasPrefix(text, webMark):
+		return "web", strings.TrimSpace(text[len(webMark):])
 	}
 	return "search", strings.TrimSpace(text)
 }
@@ -59,6 +63,7 @@ func route(text string) (kind, rest string) {
 type searchDoneMsg struct {
 	query string
 	res   recall.Result
+	web   bool // an "@" search
 }
 
 // startSearch shows the query and looks it up off the UI's goroutine.
@@ -74,7 +79,24 @@ func (m Model) startSearch(q string) (tea.Model, tea.Cmd) {
 	return m, func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
 		defer cancel()
-		return searchDoneMsg{q, loop.Search(ctx, q)}
+		return searchDoneMsg{q, loop.Search(ctx, q), false}
+	}
+}
+
+// startWebSearch shows the query and looks it up on the web, off the UI's goroutine.
+func (m Model) startWebSearch(q string) (tea.Model, tea.Cmd) {
+	if q == "" || m.searching || m.loop == nil {
+		return m, nil
+	}
+	m.searching = true
+	m.viewBuf += searchLabelStyle.Render(webMark+" "+q) + "\n"
+	m = m.refreshViewport()
+	m.viewport.GotoBottom()
+	loop := m.loop
+	return m, func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), searchTimeout)
+		defer cancel()
+		return searchDoneMsg{q, loop.WebSearch(ctx, q), true}
 	}
 }
 
@@ -83,7 +105,13 @@ func (m Model) onSearchDone(msg searchDoneMsg) (tea.Model, tea.Cmd) {
 	m.searching = false
 	switch {
 	case msg.res.Text == "" && msg.res.Err != nil:
-		m.viewBuf += renderBlock(toolFailedStyle, "  ✗ the search failed: "+msg.res.Err.Error())
+		what := "the search"
+		if msg.web {
+			what = "the web search"
+		}
+		m.viewBuf += renderBlock(toolFailedStyle, "  ✗ "+what+" failed: "+msg.res.Err.Error())
+	case msg.res.Text == "" && msg.web:
+		m.viewBuf += renderBlock(statusStyle, "  Nothing found on the web.")
 	case msg.res.Text == "":
 		m.viewBuf += renderBlock(statusStyle, "  Nothing found.")
 	case !msg.res.View.Empty():

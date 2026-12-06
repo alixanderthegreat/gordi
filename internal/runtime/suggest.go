@@ -80,7 +80,7 @@ func (loop *ConversationLoop) SuggestNextWithSearch(ctx context.Context, message
 // brief. The person searched and saw the hits; the model drafts what they would most likely send it
 // about them, which shows as ghost text after "> " for them to take, edit or ignore.
 const briefAsk = "[Not from the user: a side request from the interface.] " +
-	"The user just searched their library for %q and saw these results:\n\n%s\n\n" +
+	"The user just searched for %q (their library, or the web with \"@\") and saw these results:\n\n%s\n\n" +
 	"Write the message the user would most likely send the assistant next, about these results, as " +
 	"the user would type it: one line of at most 20 words, in the user's voice. Don't answer it. " +
 	"No quotes, no explanation. If you can't tell, write nothing. " + searchAsk + "Don't call a tool."

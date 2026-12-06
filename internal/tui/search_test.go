@@ -45,7 +45,10 @@ func TestRoute(t *testing.T) {
 		{"+ we keep the library global", "tell", "we keep the library global"},
 		{"- we keep the library global", "untell", "we keep the library global"},
 		{"* a private thing", "private", "a private thing"},
-		{"what's 2 > 1?", "search", "what's 2 > 1?"}, // only the first character routes
+		{"@ qwen 3.8 release notes", "web", "qwen 3.8 release notes"},
+		{"@qwen", "web", "qwen"},
+		{"me@example.com", "search", "me@example.com"}, // "@" routes only first
+		{"what's 2 > 1?", "search", "what's 2 > 1?"},   // only the first character routes
 	} {
 		if k, r := route(c.in); k != c.kind || r != c.rest {
 			t.Errorf("route(%q) = %q %q, want %q %q", c.in, k, r, c.kind, c.rest)
@@ -56,7 +59,7 @@ func TestRoute(t *testing.T) {
 // TestPromptSaysWhereEnterSends: one box, and its prompt says what Enter does with what's in it.
 func TestPromptSaysWhereEnterSends(t *testing.T) {
 	m := readyModel(t)
-	for value, want := range map[string]string{"": "? ", "why": "? ", "> why": "> ", "!ls": "❗", "/help": "/ ", "+ a note": "+ ", "- a note": "- "} {
+	for value, want := range map[string]string{"": "? ", "why": "? ", "> why": "> ", "!ls": "❗", "/help": "/ ", "+ a note": "+ ", "- a note": "- ", "@ news": "@ "} {
 		m.textarea.SetValue(value)
 		if got := plain(m.renderInputArea()); !strings.HasPrefix(got, want) {
 			t.Errorf("prompt for %q: %q, want it to start %q", value, got, want)
