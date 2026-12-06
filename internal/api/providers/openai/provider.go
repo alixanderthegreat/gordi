@@ -220,7 +220,7 @@ func strPtr(s string) *string { return &s }
 
 // buildRequest translates req into a chat-completions request.
 func (c *Client) buildRequest(req api.CreateMessageRequest) (*oaiRequest, error) {
-	msgs := convertMessages(req.System, req.Messages)
+	msgs := onlyTheNewestImages(convertMessages(req.System, req.Messages))
 	if c.blind.Load() {
 		msgs = withoutImages(msgs)
 	}
@@ -233,6 +233,11 @@ func (c *Client) buildRequest(req api.CreateMessageRequest) (*oaiRequest, error)
 		CacheReadOnly: req.CacheReadOnly,
 		// A fresh seed each time, so a retry draws anew (kronk otherwise keeps one per conversation).
 		Seed: rand.Uint32(),
+	}
+	if countImageParts(msgs) > 0 {
+		// The message being sent carries an image: goinfer refuses tools beside one (its vision path
+		// can't render or parse them), so this one turn goes without; the next has them again.
+		return r, nil
 	}
 	for _, t := range req.Tools {
 		props := t.InputSchema.Properties

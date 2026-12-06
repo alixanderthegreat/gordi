@@ -44,20 +44,37 @@ func countImageParts(msgs []oaiMessage) int {
 	return n
 }
 
+// olderImageNote stands in for an image sent with an earlier message.
+const olderImageNote = "[an image sent earlier in this conversation; it isn't sent again]"
+
+// onlyTheNewestImages is msgs with the images in every message but the last replaced by
+// olderImageNote. goinfer's vision path takes one message's images and no tools, and it keeps
+// the newest message that has an image, however old: sent whole, one image would put every
+// later request on that path, and each would be refused for carrying tools.
+func onlyTheNewestImages(msgs []oaiMessage) []oaiMessage {
+	if len(msgs) < 2 {
+		return msgs
+	}
+	return append(withoutImagesAs(msgs[:len(msgs)-1], olderImageNote), msgs[len(msgs)-1])
+}
+
 // withoutImages is msgs with each image_url part replaced by noImageNote, and each message left
 // with only text as plain content again.
-func withoutImages(msgs []oaiMessage) []oaiMessage {
+func withoutImages(msgs []oaiMessage) []oaiMessage { return withoutImagesAs(msgs, noImageNote) }
+
+// withoutImagesAs is withoutImages with note in place of each image.
+func withoutImagesAs(msgs []oaiMessage, note string) []oaiMessage {
 	out := make([]oaiMessage, len(msgs))
 	for i, m := range msgs {
 		out[i] = m
-		if len(m.Parts) == 0 {
+		if countImageParts(msgs[i:i+1]) == 0 {
 			continue
 		}
 		var text string
 		for _, p := range m.Parts {
 			s := p.Text
 			if p.Type == "image_url" {
-				s = noImageNote
+				s = note
 			}
 			if s == "" {
 				continue
