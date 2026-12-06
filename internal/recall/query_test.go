@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -259,11 +260,16 @@ func TestSearch_noDocsOnTheLibraryIsNoFailure(t *testing.T) {
 
 // TestCard_asksForNoDocs: the automatic card doesn't search the docs; only a search does.
 func TestCard_asksForNoDocs(t *testing.T) {
-	var ins []any
+	var (
+		mu  sync.Mutex
+		ins []any
+	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock() // code and sessions are asked at once
 		ins = append(ins, body["in"])
+		mu.Unlock()
 		_, _ = w.Write([]byte("[]"))
 	}))
 	defer srv.Close()
