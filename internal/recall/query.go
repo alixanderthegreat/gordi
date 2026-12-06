@@ -51,6 +51,9 @@ func init() {
 	}
 }
 
+// ContentWords are the words of text that carry a subject: see contentWords.
+func ContentWords(text string) []string { return contentWords(text) }
+
 // contentWords are the words of text that carry a subject: letters and digits (with a # or a
 // path's punctuation inside), lowercased, without the stop words. Emoji and punctuation alone
 // carry none.
