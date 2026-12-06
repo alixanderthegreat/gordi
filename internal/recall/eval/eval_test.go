@@ -64,7 +64,7 @@ func TestScore(t *testing.T) {
 
 	s := Summarize(rs)
 	want := Summary{Cases: 4, Needing: 2, RecallAtCard: 0.25, AnyOnCard: 0.5, Tokens: 100, Quiet: 2,
-		Abstain: 0.5, QuietTokens: 50, EchoCards: 0.5}
+		Abstain: 0.5, QuietTokens: 50, EchoCards: 0.5, Carded: 3, Precision: (1.0 / 3) / 3}
 	if !near(s, want) {
 		t.Errorf("summary\n got %+v\nwant %+v", s, want)
 	}
@@ -72,7 +72,7 @@ func TestScore(t *testing.T) {
 
 func near(a, b Summary) bool {
 	eq := func(x, y float64) bool { return math.Abs(x-y) < 1e-9 }
-	return a.Cases == b.Cases && a.Needing == b.Needing && a.Quiet == b.Quiet && a.Failed == b.Failed &&
+	return a.Cases == b.Cases && a.Needing == b.Needing && a.Quiet == b.Quiet && a.Failed == b.Failed && a.Carded == b.Carded && eq(a.Precision, b.Precision) &&
 		eq(a.RecallAtCard, b.RecallAtCard) && eq(a.AnyOnCard, b.AnyOnCard) && eq(a.Tokens, b.Tokens) &&
 		eq(a.Abstain, b.Abstain) && eq(a.QuietTokens, b.QuietTokens) && eq(a.EchoCards, b.EchoCards)
 }
@@ -137,5 +137,27 @@ func TestReadCards(t *testing.T) {
 	cs, err := ReadCards(strings.NewReader("{\"id\":\"a\",\"hits\":[\"code:x:1\"],\"chars\":9}\n"))
 	if err != nil || len(cs) != 1 || cs[0].Chars != 9 || cs[0].Hits[0] != "code:x:1" {
 		t.Fatalf("got %+v, %v", cs, err)
+	}
+}
+
+// TestPrecision: of what a card holds, the labelled share; a quiet turn's card is all noise, and a
+// turn with no card doesn't count.
+func TestPrecision(t *testing.T) {
+	cases := []Case{
+		{ID: "a", Message: "m", Want: []string{"code:x/a.go", "code:x/b.go"}},
+		{ID: "b", Message: "ok"},
+		{ID: "c", Message: "m", Want: []string{"code:x/a.go"}},
+	}
+	cards := []Card{
+		{ID: "a", Hits: []string{"code:x/a.go:1", "code:x/a.go:9", "code:x/c.go:1", "code:x/b.go:2"}, Chars: 10}, // 3 of 4 labelled
+		{ID: "b", Hits: []string{"code:x/a.go:1"}, Chars: 10},                                                    // noise
+	}
+	rs := Score(cases, cards)
+	if rs[0].Useful != 3 || rs[0].Found != 2 {
+		t.Errorf("a: useful %d, found %d", rs[0].Useful, rs[0].Found)
+	}
+	s := Summarize(rs)
+	if s.Carded != 2 || s.Precision != (0.75+0)/2 {
+		t.Errorf("carded %d, precision %v", s.Carded, s.Precision)
 	}
 }
