@@ -138,12 +138,13 @@ func (j *Journal) RecordTurn(t Turn) error {
 			return err
 		}
 		var best gordian.Node
+		found := false // node IDs start at 0, so the ID can't say whether one was found
 		for _, s := range searches {
-			if str(s.Props, "query") == t.Searched && str(s.Props, "at") > str(best.Props, "at") {
-				best = s
+			if str(s.Props, "query") == t.Searched && (!found || str(s.Props, "at") > str(best.Props, "at")) {
+				best, found = s, true
 			}
 		}
-		if best.ID == 0 {
+		if !found {
 			return nil
 		}
 		return g.AddEdge(id, best.ID, EdgeFollowed)
