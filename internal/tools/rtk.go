@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -22,6 +23,9 @@ const rtkRewriteTimeout = 2 * time.Second
 // in time. rtk decides which commands it has a version of, so a new rtk release covers more
 // without a change here.
 func CompressCommand(command string) (string, bool) {
+	if uncompressed(command) {
+		return command, false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), rtkRewriteTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "rtk", "rewrite", command)
@@ -47,6 +51,15 @@ func CompressCommand(command string) (string, bool) {
 	}
 	return rewritten, true
 }
+
+// uncompressedRE matches a command that runs find anywhere in it. rtk's version of find said
+// "... (1 filtered)" where find had found nothing, which reads as a hidden hit, and hid the
+// lines it did find; with its recall store off (rtkEnv) they can't be had back. find's output is
+// short already, so it runs as written (greatproject #648).
+var uncompressedRE = regexp.MustCompile(`(^|[\s;&|(])find\s`)
+
+// uncompressed reports whether command runs as the model wrote it, never through rtk.
+func uncompressed(command string) bool { return uncompressedRE.MatchString(command) }
 
 // rtkEnv is env for a command that may go through rtk: rtk keeps no copy of any output (its
 // recall store would be a second record of everything the model runs, kept 90 days), sends no
