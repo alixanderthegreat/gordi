@@ -130,6 +130,23 @@ type ShelfHit struct {
 	Text   string
 	Score  float32
 	Kind   string
+	Match  string // exact (the words), meaning, or both
+}
+
+// A book or note hit is shown when it has the words, or when it is a real passage that is close
+// in meaning. Meaning alone puts a one-word scrap ("background.", "cover") of a chapter's chunking
+// near everything, ahead of the real notes, so neither a floor nor a length is enough alone.
+const (
+	shelfMeaningFloor = 0.7 // the least similarity a meaning-only hit needs
+	shelfMinChars     = 200 // the least text a meaning-only hit needs
+)
+
+// shelfKeeps reports whether h goes on a card.
+func shelfKeeps(h ShelfHit) bool {
+	if h.Match != "meaning" {
+		return true
+	}
+	return h.Score >= shelfMeaningFloor && len(strings.TrimSpace(h.Text)) >= shelfMinChars
 }
 
 // ID is the hit's ID on a card: "book:<book>#<passage>" or "note:<name>".
@@ -217,7 +234,7 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			shelfErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "all", "limit": shelf}, &books)
+			shelfErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "all", "limit": shelf * sessionAsk}, &books)
 		}()
 	}
 	if r.CodeHits > 0 {
@@ -255,6 +272,13 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 			res.Err = sessErr
 		}
 	}
+	kept := books[:0]
+	for _, h := range books {
+		if shelfKeeps(h) && len(kept) < shelf {
+			kept = append(kept, h)
+		}
+	}
+	books = kept
 	if shelfErr != nil {
 		books = nil
 		if res.Err == nil {
