@@ -25,14 +25,23 @@ import (
 
 // Defaults: a few hits of each kind, each cut short, inside a budget of about 700 tokens.
 const (
-	DefaultTimeout      = 4 * time.Second // the library's embedder can take a few seconds to start
-	DefaultCodeHits     = 3
-	DefaultSessionHits  = 3
-	DefaultHitChars     = 320
-	DefaultBudgetChars  = 2800
-	DefaultShelfHits    = 3    // books and notes, in a search from the search box
-	DefaultDocHits      = 3    // sections of the repos' docs, in a search from the search box
-	DefaultSearchChars  = 5600 // a search asked for is read whole, so it gets more room than a card
+	DefaultTimeout     = 4 * time.Second // the library's embedder can take a few seconds to start
+	DefaultCodeHits    = 3
+	DefaultSessionHits = 3
+	DefaultHitChars    = 320
+	DefaultBudgetChars = 2800
+	DefaultShelfHits   = 3    // books and notes, in a search from the search box
+	DefaultDocHits     = 3    // sections of the repos' docs, in a search from the search box
+	DefaultSearchChars = 5600 // a search asked for is read whole, so it gets more room than a card
+	// DefaultRerankFloor: on the recall set a 0.7 floor kept recall and doubled precision (#1633).
+	DefaultRerankFloor = 0.7
+	// DefaultRerankTimeout: the reranker reads a search's ~20 candidates in about a second, and may first
+	// have to start (2 s).
+	DefaultRerankTimeout = 8 * time.Second
+	// rerankAsk is how many candidates of each kind a reranked search asks for per one shown.
+	rerankAsk = 2
+	// rerankChars is how much of a candidate the reranker reads: enough to judge it, short enough to be quick.
+	rerankChars         = 400
 	maxQueryChars       = 600
 	clientName          = "gordi-recall"
 	errorBodyLimitBytes = 512
@@ -53,6 +62,11 @@ type Recaller struct {
 	DocHits     int       // sections of the repos' Markdown in a Search (#1625)
 	SearchChars int       // a Search's budget
 	Until       time.Time // non-zero: only what was said before it (a replay of an old turn); zero: everything
+	// RerankFloor, when above 0, has a search's candidates read by the library's reranker (POST /rerank,
+	// greatproject #1633) and keeps those it scores at least this relevant, in place of the score rules.
+	// A reranker that doesn't answer leaves the score rules in charge.
+	RerankFloor   float64
+	RerankTimeout time.Duration
 }
 
 // sessionAsk is how many session hits to ask for per one wanted, so that enough are left after
@@ -62,17 +76,19 @@ const sessionAsk = 3
 // New is a Recaller for the library at libraryURL, for work in workDir's repository.
 func New(libraryURL, workDir string) *Recaller {
 	return &Recaller{
-		URL:         strings.TrimRight(libraryURL, "/"),
-		Repo:        RepoName(workDir),
-		HTTP:        &http.Client{},
-		Timeout:     DefaultTimeout,
-		CodeHits:    DefaultCodeHits,
-		SessionHits: DefaultSessionHits,
-		HitChars:    DefaultHitChars,
-		BudgetChars: DefaultBudgetChars,
-		ShelfHits:   DefaultShelfHits,
-		DocHits:     DefaultDocHits,
-		SearchChars: DefaultSearchChars,
+		URL:           strings.TrimRight(libraryURL, "/"),
+		Repo:          RepoName(workDir),
+		HTTP:          &http.Client{},
+		Timeout:       DefaultTimeout,
+		CodeHits:      DefaultCodeHits,
+		SessionHits:   DefaultSessionHits,
+		HitChars:      DefaultHitChars,
+		BudgetChars:   DefaultBudgetChars,
+		ShelfHits:     DefaultShelfHits,
+		DocHits:       DefaultDocHits,
+		SearchChars:   DefaultSearchChars,
+		RerankFloor:   DefaultRerankFloor,
+		RerankTimeout: DefaultRerankTimeout,
 	}
 }
 
@@ -194,6 +210,7 @@ type Result struct {
 	DocHits     int
 	Hits        []Hit // what's on the card, in order, for the ledger
 	Elapsed     time.Duration
+	Reranked    bool  // the reranker chose the hits; false: the score rules did
 	Err         error // the first failure, if any part failed; Text holds what did arrive
 }
 
@@ -232,9 +249,15 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 			q = q[:len(q)-1]
 		}
 	}
+	parent := ctx // the reranker has its own time (RerankTimeout), after the searches' Timeout
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
 
+	rerank := shelf > 0 && r.RerankFloor > 0 // a search asked for; the automatic card stays as it is
+	ask := 1
+	if rerank {
+		ask = rerankAsk
+	}
 	var (
 		wg       sync.WaitGroup
 		code     []CodeHit
@@ -253,7 +276,7 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 			// A library without docs answers 404: no docs, and no failure of the search.
 			if r.post(ctx, "/search", map[string]any{"query": q, "in": "docs", "limit": r.DocHits * sessionAsk}, &found) == nil {
 				for _, h := range found {
-					if docKeeps(h) && len(docs) < r.DocHits {
+					if (rerank || docKeeps(h)) && len(docs) < r.DocHits*ask {
 						docs = append(docs, h)
 					}
 				}
@@ -271,14 +294,14 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			codeErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "code", "limit": r.CodeHits}, &code)
+			codeErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "code", "limit": r.CodeHits * ask}, &code)
 		}()
 	}
 	if r.SessionHits > 0 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			limit := r.SessionHits
+			limit := r.SessionHits * ask
 			if r.Exclude != "" {
 				limit *= sessionAsk
 			}
@@ -291,7 +314,7 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 	}
 	wg.Wait()
 
-	sessions = r.others(sessions)
+	sessions = r.others(sessions, r.SessionHits*ask)
 	res := Result{Query: q, Elapsed: time.Since(start)}
 	if codeErr != nil {
 		code, res.Err = nil, codeErr
@@ -302,30 +325,46 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 			res.Err = sessErr
 		}
 	}
-	kept := books[:0]
-	for _, h := range books {
-		if shelfKeeps(h) && len(kept) < shelf {
-			kept = append(kept, h)
-		}
-	}
-	books = kept
 	if shelfErr != nil {
 		books = nil
 		if res.Err == nil {
 			res.Err = shelfErr
 		}
 	}
+	reranked := false
+	if rerank {
+		code, sessions, docs, books, reranked = r.rerank(parent, q, code, sessions, docs, books)
+		res.Reranked = reranked
+	}
+	if !reranked { // the score rules, and the usual counts
+		code = code[:min(len(code), r.CodeHits)]
+		sessions = sessions[:min(len(sessions), r.SessionHits)]
+		keptDocs := docs[:0]
+		for _, h := range docs {
+			if docKeeps(h) && len(keptDocs) < r.DocHits {
+				keptDocs = append(keptDocs, h)
+			}
+		}
+		docs = keptDocs
+	}
+	kept := books[:0]
+	for _, h := range books {
+		if (reranked || shelfKeeps(h)) && len(kept) < shelf {
+			kept = append(kept, h)
+		}
+	}
+	books = kept
 	var n [4]int
 	res.Text, res.Hits, n = r.render(heading, budget, code, sessions, docs, books)
 	res.CodeHits, res.SessionHits, res.DocHits, res.ShelfHits = n[0], n[1], n[2], n[3]
 	return res
 }
 
-// others is hits without the excluded session's, at most SessionHits of them.
-func (r *Recaller) others(hits []SessionHit) []SessionHit {
-	out := make([]SessionHit, 0, r.SessionHits)
+// others is hits without the excluded session's, at most n of them.
+func (r *Recaller) others(hits []SessionHit, n int) []SessionHit {
+	out := make([]SessionHit, 0, n)
 	for _, h := range hits {
-		if len(out) == r.SessionHits {
+		if len(out) == n {
 			break
 		}
 		if r.Exclude == "" || h.Session != r.Exclude {

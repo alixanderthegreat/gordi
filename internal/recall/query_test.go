@@ -117,7 +117,7 @@ func TestCard_leavesTheSessionBeingHadOut(t *testing.T) {
 
 func TestOthers_keepsAtMostSessionHits(t *testing.T) {
 	r := &Recaller{SessionHits: 2, Exclude: "x"}
-	got := r.others([]SessionHit{{Session: "a"}, {Session: "x"}, {Session: "b"}, {Session: "c"}})
+	got := r.others([]SessionHit{{Session: "a"}, {Session: "x"}, {Session: "b"}, {Session: "c"}}, r.SessionHits)
 	if len(got) != 2 || got[0].Session != "a" || got[1].Session != "b" {
 		t.Errorf("others %+v", got)
 	}
