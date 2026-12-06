@@ -75,6 +75,7 @@ func (loop *ConversationLoop) Search(ctx context.Context, query string) recall.R
 		res.Hits = append(res.Hits, recall.Hit{ID: h.ID})
 	}
 	res.Text = withTrail(res.Text, query, trail)
+	res.View = searchView(res.View, query, trail, lh)
 	now := time.Now()
 	e := recall.EntryOf(now, session, s.Repo, query, res)
 	e.Search = true
@@ -84,6 +85,46 @@ func (loop *ConversationLoop) Search(ctx context.Context, query string) recall.R
 	loop.searched = res
 	loop.searchMu.Unlock()
 	return res
+}
+
+// searchView adds your trail and the live work to a search's screen view (recall.View): your own words
+// first, then open work ahead of closed.
+func searchView(v recall.View, query string, trail []journal.Step, lh []live.Hit) recall.View {
+	v.Query = strings.Join(strings.Fields(query), " ")
+	for _, s := range trail {
+		text := strings.Join(strings.Fields(s.Text), " ")
+		if r := []rune(text); len(r) > 160 {
+			text = string(r[:160]) + "…"
+		}
+		v.Trail = append(v.Trail, recall.Item{When: s.At.Local().Format("01-02"), Verb: trailVerb(s.Kind), Summary: text})
+	}
+	for _, h := range lh {
+		kind, ref, _ := strings.Cut(h.ID, ":")
+		if kind == "pull" {
+			kind = "PR"
+		}
+		v.Work = append(v.Work, recall.Item{Where: ref, Name: kind, Summary: strings.Join(strings.Fields(h.Title), " "),
+			State: h.State, When: h.Updated.Local().Format("2006-01-02")})
+	}
+	v.SortWork()
+	return v
+}
+
+// trailVerb is what you did, as your trail says it.
+func trailVerb(kind string) string {
+	switch kind {
+	case journal.LabelTurn:
+		return "you said"
+	case journal.LabelTold:
+		return "you told the library"
+	case journal.LabelWrote:
+		return "you wrote"
+	case journal.LabelUntold:
+		return "you took out of the library"
+	case journal.LabelPrivate:
+		return "you noted, privately"
+	}
+	return "you searched"
 }
 
 // trailSteps is how many of your own past searches and turns a search shows.
@@ -107,19 +148,7 @@ func withTrail(card, query string, steps []journal.Step) string {
 	var b strings.Builder
 	b.WriteString("## Your trail\n\n")
 	for _, s := range steps {
-		verb := "you searched"
-		switch s.Kind {
-		case journal.LabelTurn:
-			verb = "you said"
-		case journal.LabelTold:
-			verb = "you told the library"
-		case journal.LabelWrote:
-			verb = "you wrote"
-		case journal.LabelUntold:
-			verb = "you took out of the library"
-		case journal.LabelPrivate:
-			verb = "you noted, privately"
-		}
+		verb := trailVerb(s.Kind)
 		text := strings.Join(strings.Fields(s.Text), " ")
 		if r := []rune(text); len(r) > 160 {
 			text = string(r[:160]) + "…"

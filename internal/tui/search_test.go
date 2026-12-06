@@ -85,7 +85,7 @@ func TestPlainTextSearches(t *testing.T) {
 	next, _ = m.Update(done)
 	m = next.(Model)
 	view := plain(m.md.expand(m.viewBuf, 120))
-	for _, want := range []string{"app/run.go:9 run", "note a-note", "These go with your next > message."} {
+	for _, want := range []string{"Code", "app/run.go:9  run", "func run() retries twice", "Notes and books", "note a-note", "These go with your next > message"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
 		}

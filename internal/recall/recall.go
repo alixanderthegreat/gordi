@@ -215,6 +215,7 @@ type Result struct {
 	ShelfHits   int
 	DocHits     int
 	Hits        []Hit // what's on the card, in order, for the ledger
+	View        View  // the same hits for the screen (view.go); Text is what the model reads
 	Elapsed     time.Duration
 	Reranked    bool  // the reranker chose the hits; false: the score rules did
 	Err         error // the first failure, if any part failed; Text holds what did arrive
@@ -361,7 +362,8 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 	}
 	books = kept
 	var n [4]int
-	res.Text, res.Hits, n = r.render(heading, budget, code, sessions, docs, books)
+	res.Text, res.Hits, n, res.View = r.render(heading, budget, code, sessions, docs, books)
+	res.View.Query = q
 	res.CodeHits, res.SessionHits, res.DocHits, res.ShelfHits = n[0], n[1], n[2], n[3]
 	return res
 }
@@ -405,12 +407,13 @@ func (r *Recaller) post(ctx context.Context, path string, body any, into any) er
 // each hit's text cut to HitChars on one line. A hit that would overrun the budget is left out, with everything after
 // it. It returns the hits that made it in, and how many of each kind (code, sessions, books and
 // notes).
-func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions []SessionHit, docs []CodeHit, books []ShelfHit) (string, []Hit, [4]int) {
+func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions []SessionHit, docs []CodeHit, books []ShelfHit) (string, []Hit, [4]int, View) {
 	var none [4]int
 	if len(code) == 0 && len(sessions) == 0 && len(docs) == 0 && len(books) == 0 {
-		return "", nil, none
+		return "", nil, none, View{}
 	}
 	var hits []Hit
+	var v View
 	var b strings.Builder
 	b.WriteString(heading)
 	used := b.Len()
@@ -436,6 +439,7 @@ func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions [
 		head = ""
 		nCode++
 		hits = append(hits, Hit{ID: h.ID(), Score: h.Score})
+		v.Code = append(v.Code, codeItem(h))
 	}
 	head = "\n## Said in past sessions\n\n"
 	seen := map[string]bool{} // a message synced twice comes back twice; show it once
@@ -455,6 +459,7 @@ func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions [
 		head = ""
 		nSess++
 		hits = append(hits, Hit{ID: h.ID()})
+		v.Said = append(v.Said, sessionItem(h))
 	}
 	head = "\n## From the docs\n\n"
 	for _, h := range docs {
@@ -464,6 +469,7 @@ func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions [
 		head = ""
 		nDoc++
 		hits = append(hits, Hit{ID: "doc:" + h.BookID + ":" + fmt.Sprint(h.Line), Score: h.Score})
+		v.Docs = append(v.Docs, docItem(h))
 	}
 	head = "\n## From the books and notes\n\n"
 	for _, h := range books {
@@ -477,11 +483,12 @@ func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions [
 		head = ""
 		nShelf++
 		hits = append(hits, Hit{ID: h.ID(), Score: h.Score})
+		v.Notes = append(v.Notes, shelfItem(h))
 	}
 	if nCode == 0 && nSess == 0 && nDoc == 0 && nShelf == 0 {
-		return "", nil, none
+		return "", nil, none, View{}
 	}
-	return strings.TrimRight(b.String(), "\n"), hits, [4]int{nCode, nSess, nDoc, nShelf}
+	return strings.TrimRight(b.String(), "\n"), hits, [4]int{nCode, nSess, nDoc, nShelf}, v
 }
 
 // clip puts text on one line, collapsing whitespace, and cuts it to HitChars with an ellipsis.
