@@ -40,8 +40,13 @@ func TestPalette(t *testing.T) {
 		if got := m.paletteGhost(); got != want {
 			t.Errorf("%s: ghost %q, want %q", mark, got, want)
 		}
-		if area := plain(m.renderInputArea()); !strings.Contains(area, want) || !strings.Contains(area, "⇥ Tab") {
+		area := plain(m.renderInputArea())
+		if !strings.Contains(area, want) || !strings.Contains(area, "⇥ Tab") {
 			t.Errorf("%s: input area %q lacks the ghost", mark, area)
+		}
+		// What was typed stays in front of the ghost, after the input's own prompt.
+		if i := strings.Index(area, want); i < 0 || !strings.Contains(area[:i], m.textarea.Prompt+mark) {
+			t.Errorf("%s: the typed mark is gone or after the ghost: %q", mark, area)
 		}
 	}
 
