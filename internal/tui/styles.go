@@ -21,6 +21,7 @@ var (
 	dividerStyle         lipgloss.Style
 	inputPromptStyle     lipgloss.Style
 	shellPromptStyle     lipgloss.Style
+	searchLabelStyle     lipgloss.Style
 	pickerHeaderStyle    lipgloss.Style
 	selectedModelStyle   lipgloss.Style
 	unselectedModelStyle lipgloss.Style
@@ -56,6 +57,7 @@ func rebuildStyles(t Theme) {
 	dividerStyle = fg(t.Subtle)
 	inputPromptStyle = fg(t.InputPrompt).Bold(true)
 	shellPromptStyle = fg(t.Error).Bold(true)
+	searchLabelStyle = fg(t.Primary).Bold(true)
 	pickerHeaderStyle = fg(t.Primary).Bold(true).Padding(0, 1)
 	selectedModelStyle = fg(t.SelectedItem).Bold(true)
 	unselectedModelStyle = fg(t.UnselectedItem)

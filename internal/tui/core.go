@@ -95,6 +95,7 @@ type Model struct {
 	// Widgets.
 	viewport viewport.Model
 	textarea textarea.Model
+	search   textinput.Model // the search box, above the chat box (search.go)
 	spinner  spinner.Model
 	complete emojiComplete
 	suggest  nextSuggestion
@@ -106,6 +107,8 @@ type Model struct {
 	avatarToolRunning bool
 
 	// Input.
+	searchFocus  bool // the cursor is in the search box
+	searching    bool // a search is out
 	history      *inputHistory
 	pickerCursor int
 
@@ -210,6 +213,7 @@ func NewModel(cfg *runtime.Config, loop *runtime.ConversationLoop) Model {
 	m := Model{
 		state:       stateInput,
 		textarea:    ta,
+		search:      newSearchInput(),
 		spinner:     sp,
 		history:     loadInputHistory(historyPath(cfg.SessionDir)),
 		panelHidden: loadPrefs().PanelHidden,
@@ -312,6 +316,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onAskUser(msg)
 	case streamErrMsg:
 		return m.onStreamErr(msg)
+	case searchDoneMsg:
+		return m.onSearchDone(msg)
 	case mcpDoneMsg:
 		return m.mcpDone(msg), nil
 	case shellDoneMsg:
@@ -395,7 +401,7 @@ func (m Model) startTurn(text string) (tea.Model, tea.Cmd) {
 }
 
 // hintLine lists the chat screen's keys.
-const hintLine = "Enter=send  Alt+Enter=newline  Shift+Tab=mode  ?=help & keys"
+const hintLine = "Enter=send  Alt+Enter=newline  Ctrl+F=search  Shift+Tab=mode  ?=help & keys"
 
 // View draws the current screen.
 func (m Model) View() string {
@@ -423,14 +429,17 @@ func (m Model) View() string {
 	divider := dividerStyle.Render(strings.Repeat("─", max(m.width, 0)))
 	activity := m.renderActivityRow()
 	input := m.renderInputArea()
+	search := m.renderSearchArea()
 	if m.avatarShown() {
 		// The panel carries the header, hints and status.
-		return lipgloss.JoinVertical(lipgloss.Left, m.withAvatar(m.viewport.View()), activity, divider, input)
+		return lipgloss.JoinVertical(lipgloss.Left, m.withAvatar(m.viewport.View()), activity, divider, search, divider, input)
 	}
 	return lipgloss.JoinVertical(lipgloss.Left,
 		m.renderHeader(),
 		m.viewport.View(),
 		activity,
+		divider,
+		search, // search first, then the chat
 		divider,
 		input,
 		divider, // the box's bottom edge, keeping the text off the hints
@@ -586,7 +595,7 @@ func rescroll(ta textarea.Model) textarea.Model {
 
 // viewportHeight is what's left for the chat after the fixed rows, at least 1.
 func (m Model) viewportHeight() int {
-	overhead := 6 + m.textarea.Height() // header, activity, divider, input, divider, hint, status
+	overhead := 8 + m.textarea.Height() // header, activity, divider, search, divider, input, divider, hint, status
 	if m.completing() {
 		overhead++ // the completions' row under the input
 	}
@@ -600,6 +609,7 @@ func (m Model) viewportHeight() int {
 func (m Model) initViewport() Model {
 	m.viewport = viewport.New(m.chatWidth(), m.viewportHeight())
 	m.textarea.SetWidth(max(m.width-2, 10))
+	m.search.Width = max(m.width-4, 10)
 	return m.refreshViewport() // wraps a resumed session's long lines
 }
 
@@ -608,6 +618,7 @@ func (m Model) resizeViewport() Model {
 	m.viewport.Width = m.chatWidth()
 	m.viewport.Height = m.viewportHeight()
 	m.textarea.SetWidth(max(m.width-2, 10))
+	m.search.Width = max(m.width-4, 10)
 	return m.refreshViewport() // re-wraps at the new width
 }
 

@@ -30,6 +30,8 @@ const (
 	DefaultSessionHits  = 3
 	DefaultHitChars     = 320
 	DefaultBudgetChars  = 2800
+	DefaultShelfHits    = 3    // books and notes, in a search from the search box
+	DefaultSearchChars  = 5600 // a search asked for is read whole, so it gets more room than a card
 	maxQueryChars       = 600
 	clientName          = "gordi-recall"
 	errorBodyLimitBytes = 512
@@ -46,6 +48,8 @@ type Recaller struct {
 	SessionHits int
 	HitChars    int
 	BudgetChars int
+	ShelfHits   int       // books and notes in a Search; the automatic card holds them back (#1623, phase 2)
+	SearchChars int       // a Search's budget
 	Until       time.Time // non-zero: only what was said before it (a replay of an old turn); zero: everything
 }
 
@@ -64,6 +68,8 @@ func New(libraryURL, workDir string) *Recaller {
 		SessionHits: DefaultSessionHits,
 		HitChars:    DefaultHitChars,
 		BudgetChars: DefaultBudgetChars,
+		ShelfHits:   DefaultShelfHits,
+		SearchChars: DefaultSearchChars,
 	}
 }
 
@@ -116,6 +122,24 @@ type SessionHit struct {
 	Text    string
 }
 
+// ShelfHit is one book or notes search result, as the library sends it: a passage of a book, or a
+// note (Kind "note", BookID its name).
+type ShelfHit struct {
+	BookID string
+	Index  int
+	Text   string
+	Score  float32
+	Kind   string
+}
+
+// ID is the hit's ID on a card: "book:<book>#<passage>" or "note:<name>".
+func (h ShelfHit) ID() string {
+	if h.Kind == "note" {
+		return "note:" + h.BookID
+	}
+	return fmt.Sprintf("book:%s#%d", h.BookID, h.Index)
+}
+
 // Hit is one thing that made it onto a card, by an ID that names it without its text: code as
 // "code:<repo/path>:<line>", a message as "session:<session>#<index>". Score is the library's, 0
 // when it sends none (session search ranks by words and sends no score).
@@ -136,6 +160,7 @@ type Result struct {
 	Text        string
 	CodeHits    int
 	SessionHits int
+	ShelfHits   int
 	Hits        []Hit // what's on the card, in order, for the ledger
 	Elapsed     time.Duration
 	Err         error // the first failure, if any part failed; Text holds what did arrive
@@ -153,6 +178,23 @@ func (r *Recaller) Card(ctx context.Context, message, prev string) Result {
 	if !ok {
 		return Result{}
 	}
+	return r.lookup(ctx, start, q, "# Recall\n\nThe library's hits for this message.\n", 0, r.BudgetChars)
+}
+
+// Search looks query up as it was typed in the search box: no gate and no reply before it, and
+// the books and notes too. Its card goes with the next message in place of the automatic one.
+func (r *Recaller) Search(ctx context.Context, query string) Result {
+	start := time.Now()
+	q := strings.TrimSpace(query)
+	if r == nil || r.URL == "" || q == "" {
+		return Result{}
+	}
+	return r.lookup(ctx, start, q, "# Search\n\nThe library's hits for the search \""+strings.Join(strings.Fields(q), " ")+"\".\n", r.ShelfHits, r.SearchChars)
+}
+
+// lookup asks the library for q - code, other sessions, and shelf books and notes - and renders
+// the hits under heading inside budget characters.
+func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading string, shelf, budget int) Result {
 	if len(q) > maxQueryChars {
 		q = q[:maxQueryChars]
 		for !utf8.ValidString(q) {
@@ -166,9 +208,18 @@ func (r *Recaller) Card(ctx context.Context, message, prev string) Result {
 		wg       sync.WaitGroup
 		code     []CodeHit
 		sessions []SessionHit
+		books    []ShelfHit
 		codeErr  error
 		sessErr  error
+		shelfErr error
 	)
+	if shelf > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			shelfErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "all", "limit": shelf}, &books)
+		}()
+	}
 	if r.CodeHits > 0 {
 		wg.Add(1)
 		go func() {
@@ -204,7 +255,15 @@ func (r *Recaller) Card(ctx context.Context, message, prev string) Result {
 			res.Err = sessErr
 		}
 	}
-	res.Text, res.Hits, res.CodeHits, res.SessionHits = r.render(code, sessions)
+	if shelfErr != nil {
+		books = nil
+		if res.Err == nil {
+			res.Err = shelfErr
+		}
+	}
+	var n [3]int
+	res.Text, res.Hits, n = r.render(heading, budget, code, sessions, books)
+	res.CodeHits, res.SessionHits, res.ShelfHits = n[0], n[1], n[2]
 	return res
 }
 
@@ -245,18 +304,20 @@ func (r *Recaller) post(ctx context.Context, path string, body any, into any) er
 
 // render lays out the hits inside the budget: code first, then what was said (each message once),
 // each hit's text cut to HitChars on one line. A hit that would overrun the budget is left out, with everything after
-// it. It returns the hits that made it in, and how many of each kind.
-func (r *Recaller) render(code []CodeHit, sessions []SessionHit) (string, []Hit, int, int) {
-	if len(code) == 0 && len(sessions) == 0 {
-		return "", nil, 0, 0
+// it. It returns the hits that made it in, and how many of each kind (code, sessions, books and
+// notes).
+func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions []SessionHit, books []ShelfHit) (string, []Hit, [3]int) {
+	var none [3]int
+	if len(code) == 0 && len(sessions) == 0 && len(books) == 0 {
+		return "", nil, none
 	}
 	var hits []Hit
 	var b strings.Builder
-	b.WriteString("# Recall\n\nThe library's hits for this message.\n")
+	b.WriteString(heading)
 	used := b.Len()
-	nCode, nSess := 0, 0
+	nCode, nSess, nShelf := 0, 0, 0
 	add := func(head, item string) bool {
-		if used+len(head)+len(item) > r.BudgetChars {
+		if used+len(head)+len(item) > budget {
 			return false
 		}
 		b.WriteString(head)
@@ -296,10 +357,23 @@ func (r *Recaller) render(code []CodeHit, sessions []SessionHit) (string, []Hit,
 		nSess++
 		hits = append(hits, Hit{ID: h.ID()})
 	}
-	if nCode == 0 && nSess == 0 {
-		return "", nil, 0, 0
+	head = "\n## From the books and notes\n\n"
+	for _, h := range books {
+		where := fmt.Sprintf("%s #%d", h.BookID, h.Index)
+		if h.Kind == "note" {
+			where = "note " + h.BookID
+		}
+		if !add(head, fmt.Sprintf("- %s\n  %s\n", where, r.clip(h.Text))) {
+			break
+		}
+		head = ""
+		nShelf++
+		hits = append(hits, Hit{ID: h.ID(), Score: h.Score})
 	}
-	return strings.TrimRight(b.String(), "\n"), hits, nCode, nSess
+	if nCode == 0 && nSess == 0 && nShelf == 0 {
+		return "", nil, none
+	}
+	return strings.TrimRight(b.String(), "\n"), hits, [3]int{nCode, nSess, nShelf}
 }
 
 // clip puts text on one line, collapsing whitespace, and cuts it to HitChars with an ellipsis.

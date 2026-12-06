@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
@@ -37,6 +38,7 @@ type ConversationLoop struct {
 	Telemetry    *telemetry.Sender // nil sends nothing
 	Recall       *recall.Recaller  // nil: no recall part on the cue card (GORDI_RECALL unset)
 	RecallLedger string            // where each lookup's hits are written down; "": nowhere
+	Searcher     *recall.Recaller  // the search box's; nil: no library to search
 
 	repeats      repeatGuard      // the same call giving the same result again (repeat.go)
 	shellNotes   []string         // ! commands since the last message (shell_notes.go)
@@ -45,6 +47,8 @@ type ConversationLoop struct {
 	stats        turnStats        // the exchange under way, for its gordi_turn (telemetry.go)
 	lastCardHash string           // the card last sent, to tell a change (card.go)
 	recalled     recall.Result    // this turn's recall part, taken into the user message (recall.go)
+	searched     recall.Result    // the search box's last search, waiting for the next message (recall.go)
+	searchMu     sync.Mutex       // guards searched: a search runs beside a turn
 	lastRecall   recallStats      // the last lookup's numbers, for the cue card (recall.go)
 	saveFailed   bool             // the last checkpoint failed, so the next failure stays quiet
 	lastReply    time.Time        // when this process last had a reply from the model (compactearly.go)
@@ -72,10 +76,11 @@ func NewConversationLoop(cfg *Config, client api.APIClient) *ConversationLoop {
 		Config:       cfg,
 		CtxAssembler: gctx.NewAssembler(workDir),
 		Recall:       newRecaller(cfg, workDir),
+		Searcher:     newSearcher(cfg, workDir),
 		Usage:        usage.NewTracker(cfg.Model),
 		ReadFiles:    map[string]bool{},
 	}
-	if loop.Recall != nil {
+	if loop.Recall != nil || loop.Searcher != nil {
 		loop.RecallLedger = recallLedger()
 	}
 	return loop

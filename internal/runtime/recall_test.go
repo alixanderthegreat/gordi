@@ -269,3 +269,52 @@ func TestRecall_cueCardSaysNothingToLookUp(t *testing.T) {
 		t.Errorf("%d calls; card line %+v", calls.Load(), p)
 	}
 }
+
+// TestSearch_goesWithTheNextMessageOnce: what the search box found is the next message's card,
+// in place of the automatic one, once; the ledger marks it a search (#1625).
+func TestSearch_goesWithTheNextMessageOnce(t *testing.T) {
+	srv, calls := library(t, 0)
+	loop := newScriptedLoop(&scriptedClient{}, nil)
+	loop.Searcher = recall.New(srv.URL, "")
+	loop.RecallLedger = filepath.Join(t.TempDir(), recall.LedgerName)
+	res := loop.Search(context.Background(), "compaction threshold")
+	if !strings.HasPrefix(res.Text, "# Search") || res.CodeHits != 1 {
+		t.Fatalf("search %+v", res)
+	}
+	asked := calls.Load()
+	send(t, loop, "why a quarter?") // recall is off: only the search can put a card here
+	if text := loop.Session.Messages[0].Content[0].Text; !strings.Contains(text, "# Search") || !strings.HasSuffix(text, "why a quarter?") {
+		t.Errorf("first message %q", text)
+	}
+	if calls.Load() != asked {
+		t.Errorf("the message asked the library again (%d calls, then %d)", asked, calls.Load())
+	}
+	if p := loop.recallPart(); !strings.Contains(p.Detail, "your search") {
+		t.Errorf("card line %+v", p)
+	}
+	send(t, loop, "and then?")
+	if strings.Contains(lastUserText(loop), "# Search") {
+		t.Error("the search went with a second message")
+	}
+	raw, _ := os.ReadFile(loop.RecallLedger)
+	if !strings.Contains(string(raw), `"search":true`) || !strings.Contains(string(raw), `"message":"compaction threshold"`) {
+		t.Errorf("ledger %s", raw)
+	}
+}
+
+func TestSearch_noLibrary(t *testing.T) {
+	loop := newScriptedLoop(&scriptedClient{}, nil)
+	loop.Searcher = nil
+	if res := loop.Search(context.Background(), "x"); res.Err == nil || res.Text != "" {
+		t.Errorf("no library: %+v", res)
+	}
+}
+
+// TestNewConversationLoop_searcherWithRecallOff: the search box works with recall off.
+func TestNewConversationLoop_searcherWithRecallOff(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	l := NewConversationLoop(&Config{Model: "m", BaseURL: "http://127.0.0.1:8080/v1"}, &scriptedClient{})
+	if l.Recall != nil || l.Searcher == nil || l.Searcher.URL != "http://127.0.0.1:8080/library" || l.RecallLedger == "" {
+		t.Errorf("recall %v, searcher %+v, ledger %q", l.Recall, l.Searcher, l.RecallLedger)
+	}
+}

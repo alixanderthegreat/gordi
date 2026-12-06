@@ -2,6 +2,9 @@ package recall
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -116,5 +119,55 @@ func TestOthers_keepsAtMostSessionHits(t *testing.T) {
 	got := r.others([]SessionHit{{Session: "a"}, {Session: "x"}, {Session: "b"}, {Session: "c"}})
 	if len(got) != 2 || got[0].Session != "a" || got[1].Session != "b" {
 		t.Errorf("others %+v", got)
+	}
+}
+
+// TestSearch_takesTheQueryAsTypedAndTheShelf: the search box's search has no gate, asks for
+// books and notes too, and lists them with their IDs under their own heading.
+func TestSearch_takesTheQueryAsTypedAndTheShelf(t *testing.T) {
+	var shelfBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		switch {
+		case r.URL.Path == "/search" && body["in"] == "all":
+			shelfBody = body
+			_ = json.NewEncoder(w).Encode([]ShelfHit{
+				{BookID: "some-author_a-book", Index: 46, Text: "System 1 and System 2", Score: .7, Kind: "book"},
+				{BookID: "a-note", Text: "a note's words", Score: .6, Kind: "note"},
+			})
+		case r.URL.Path == "/search":
+			_ = json.NewEncoder(w).Encode(someCode[:1])
+		default:
+			_ = json.NewEncoder(w).Encode([]SessionHit{})
+		}
+	}))
+	defer srv.Close()
+	res := recaller(srv.URL).Search(context.Background(), "  merged  ") // an acknowledgement, but asked for
+	if shelfBody == nil || shelfBody["query"] != "merged" || shelfBody["limit"] != float64(DefaultShelfHits) {
+		t.Fatalf("shelf request %v", shelfBody)
+	}
+	if res.ShelfHits != 2 || res.CodeHits != 1 || !strings.HasPrefix(res.Text, "# Search\n\nThe library's hits for the search \"merged\".") ||
+		!strings.Contains(res.Text, "## From the books and notes\n\n- some-author_a-book #46\n  System 1 and System 2\n- note a-note\n  a note's words") {
+		t.Errorf("card %+v\n%s", res, res.Text)
+	}
+	ids := []string{}
+	for _, h := range res.Hits {
+		ids = append(ids, h.ID)
+	}
+	if strings.Join(ids, " ") != "code:gordi/internal/runtime/compactbase.go:60 book:some-author_a-book#46 note:a-note" {
+		t.Errorf("hits %v", ids)
+	}
+	if r := recaller(srv.URL).Search(context.Background(), "   "); r.Text != "" || r.Query != "" {
+		t.Errorf("an empty search: %+v", r)
+	}
+}
+
+// TestCard_holdsTheShelfBack: the automatic card asks for no books or notes (phase 2's).
+func TestCard_holdsTheShelfBack(t *testing.T) {
+	lib := &fakeLibrary{code: someCode, sessions: someSessions}
+	recaller(lib.server(t).URL).Card(context.Background(), "why does compaction keep a quarter?", "")
+	if b := lib.bodies["/search"]; b["in"] != "code" {
+		t.Errorf("the card's /search was %v; want code only", b)
 	}
 }
