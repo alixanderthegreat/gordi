@@ -22,6 +22,7 @@ func TestBuild(t *testing.T) {
 		},
 		Empty: []journal.Step{{At: now, Text: "where the backups go"}, {At: now, Text: "Where the backups go"}},
 		Told:  []journal.Step{{Kind: journal.LabelUntold, At: now, Text: "loud"}, {Kind: journal.LabelTold, At: now.Add(-time.Hour), Text: "a new rule"}},
+		Began: now.Add(-90 * 24 * time.Hour), // old enough for stale to mean stale
 	}
 	notes := []recall.NoteSummary{
 		{Name: "retry-rules", Title: "Retry rules"},
@@ -54,7 +55,7 @@ func TestBuild(t *testing.T) {
 		t.Errorf("told %+v", b.Told)
 	}
 	text := b.Text()
-	for _, want := range []string{"4 notes, 1 linked but unwritten", "Earns its keep", "Noise (found 3+", "→ + write it", "Stale", "Lately told"} {
+	for _, want := range []string{"4 notes, 1 linked but unwritten", "the last 30 days (the journal began 2026-09-07)", "Earns its keep", "Noise (found 3+", "→ + write it", "Stale (no search", "Lately told"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}
@@ -64,9 +65,23 @@ func TestBuild(t *testing.T) {
 // TestBuild_empty: a new journal and no notes still read as a view, each list saying it's empty.
 func TestBuild_empty(t *testing.T) {
 	text := Build(journal.Usage{}, nil, now).Text()
-	for _, want := range []string{"0 notes", "nothing carried yet", "none", "nothing yet"} {
+	for _, want := range []string{"0 notes", "no records yet", "nothing carried yet", "none", "nothing yet"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}
+	}
+}
+
+// TestBuild_young: a journal younger than the window calls nothing stale: an unfound note is "not
+// found yet", with nothing to do, and the header says when the journal began.
+func TestBuild_young(t *testing.T) {
+	u := journal.Usage{Began: now.Add(-24 * time.Hour)}
+	b := Build(u, []recall.NoteSummary{{Name: "fresh", Title: "Fresh"}}, now)
+	if !b.Young || len(b.Stale) != 1 || b.Stale[0].Do != "" || !strings.Contains(b.Stale[0].Text, "not found yet") {
+		t.Fatalf("young %v, stale %+v", b.Young, b.Stale)
+	}
+	text := b.Text()
+	if !strings.Contains(text, "since the journal began, 2026-12-05: too young") || !strings.Contains(text, "Not found yet") || strings.Contains(text, "Stale (") {
+		t.Errorf("text:\n%s", text)
 	}
 }

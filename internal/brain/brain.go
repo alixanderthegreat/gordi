@@ -33,6 +33,8 @@ type Line struct {
 type Brain struct {
 	Keep, Noise, Missing, Stale, Told []Line
 	Notes, Stubs, Hits                int
+	Began                             time.Time // the journal's first record
+	Young                             bool      // the journal is younger than Window: nothing is stale yet
 }
 
 // Build makes the lists from the journal's use since now-Window and the library's notes.
@@ -44,6 +46,8 @@ func Build(u journal.Usage, notes []recall.NoteSummary, now time.Time) Brain {
 		use[h.ID] = h
 	}
 	b.Hits = len(u.Hits)
+	b.Began = u.Began
+	b.Young = u.Began.IsZero() || u.Began.After(since)
 
 	carried := append([]journal.HitUse(nil), u.Hits...)
 	sort.SliceStable(carried, func(i, j int) bool {
@@ -91,6 +95,8 @@ func Build(u journal.Usage, notes []recall.NoteSummary, now time.Time) Brain {
 		b.Notes++
 		h, seen := use["note:"+n.Name]
 		switch {
+		case b.Young && (!seen || h.Last.IsZero()):
+			b.Stale = append(b.Stale, Line{ID: "note:" + n.Name, Text: label(n) + ": not found yet"})
 		case !seen || h.Last.IsZero():
 			b.Stale = append(b.Stale, Line{ID: "note:" + n.Name, Text: label(n) + ": never found", Do: "a better title, or - it"})
 		case h.Last.Before(since):
@@ -123,8 +129,15 @@ func Build(u journal.Usage, notes []recall.NoteSummary, now time.Time) Brain {
 // Text is the view, as gordi shows it.
 func (b Brain) Text() string {
 	var s strings.Builder
-	fmt.Fprintf(&s, "Gordi's brain: %d notes, %d linked but unwritten, %d things found by searches (use counts the last %d days)\n",
-		b.Notes, b.Stubs, b.Hits, int(Window.Hours()/24))
+	fmt.Fprintf(&s, "Gordi's brain: %d notes, %d linked but unwritten, %d things found by searches\n", b.Notes, b.Stubs, b.Hits)
+	switch {
+	case b.Began.IsZero():
+		s.WriteString("The journal has no records yet: use shows as you search and send.\n")
+	case b.Young:
+		fmt.Fprintf(&s, "Use counts since the journal began, %s: too young to call anything stale (that takes %d days).\n", b.Began.Format("2006-01-02"), int(Window.Hours()/24))
+	default:
+		fmt.Fprintf(&s, "Use counts the last %d days (the journal began %s).\n", int(Window.Hours()/24), b.Began.Format("2006-01-02"))
+	}
 	section := func(title, empty string, lines []Line) {
 		fmt.Fprintf(&s, "\n%s\n", title)
 		if len(lines) == 0 {
@@ -142,7 +155,11 @@ func (b Brain) Text() string {
 	section("Earns its keep (carried to the model most)", "nothing carried yet", b.Keep)
 	section(fmt.Sprintf("Noise (found %d+ times, never carried)", NoiseFound), "none", b.Noise)
 	section("Missing", "nothing", b.Missing)
-	section("Stale (no search found it lately)", "none", b.Stale)
+	if b.Young {
+		section("Not found yet (by any search since the journal began)", "none", b.Stale)
+	} else {
+		section("Stale (no search found it lately)", "none", b.Stale)
+	}
 	section("Lately told and taken out", "nothing yet", b.Told)
 	return s.String()
 }

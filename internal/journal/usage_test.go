@@ -48,6 +48,9 @@ func TestUsage(t *testing.T) {
 	if steps, _ := j.Trail("removed note", 5); len(steps) != 1 || steps[0].Kind != LabelUntold {
 		t.Errorf("the trail doesn't read a removal: %+v", steps)
 	}
+	if !u.Began.Equal(old) {
+		t.Errorf("began %v, want the first record's %v", u.Began, old)
+	}
 	var none *Journal
 	if u, err := none.Usage(now); err != nil || len(u.Hits) != 0 {
 		t.Error("a nil journal has a use")
