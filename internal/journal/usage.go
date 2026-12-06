@@ -18,10 +18,11 @@ type HitUse struct {
 // Usage is what the journal says about use since a time: every hit, the searches that found
 // nothing, and the latest things told (+) and taken out (-), newest first.
 type Usage struct {
-	Hits  []HitUse
-	Empty []Step    // searches since, with no hit
-	Told  []Step    // kind told or untold, newest first, at most 10
-	Began time.Time // the journal's first record; zero when it has none
+	Hits    []HitUse
+	Empty   []Step    // searches since, with no hit
+	Told    []Step    // kind told or untold, newest first, at most 10
+	Began   time.Time // the journal's first record; zero when it has none
+	Private []Step    // notes kept with "*", newest first
 }
 
 // Usage reads the journal for /brain. A hit counts the searches and turns since that found or
@@ -32,12 +33,16 @@ func (j *Journal) Usage(since time.Time) (Usage, error) {
 		return u, nil
 	}
 	err := j.with(func(g *gordian.Graph) error {
-		for _, label := range []string{LabelSearch, LabelTurn, LabelTold, LabelWrote, LabelUntold} {
+		for _, label := range []string{LabelSearch, LabelTurn, LabelTold, LabelWrote, LabelUntold, LabelPrivate} {
 			nodes, err := g.AllNodes(label)
 			if err != nil {
 				return err
 			}
 			for _, n := range nodes {
+				if label == LabelPrivate {
+					at, _ := time.Parse(time.RFC3339Nano, str(n.Props, "at"))
+					u.Private = append(u.Private, Step{Kind: LabelPrivate, At: at, Text: str(n.Props, "text")})
+				}
 				if at, err := time.Parse(time.RFC3339Nano, str(n.Props, "at")); err == nil && (u.Began.IsZero() || at.Before(u.Began)) {
 					u.Began = at
 				}
@@ -106,6 +111,7 @@ func (j *Journal) Usage(since time.Time) (Usage, error) {
 	sort.Slice(u.Hits, func(a, b int) bool { return u.Hits[a].ID < u.Hits[b].ID })
 	sort.Slice(u.Empty, func(a, b int) bool { return u.Empty[a].At.After(u.Empty[b].At) })
 	sort.Slice(u.Told, func(a, b int) bool { return u.Told[a].At.After(u.Told[b].At) })
+	sort.Slice(u.Private, func(a, b int) bool { return u.Private[a].At.After(u.Private[b].At) })
 	if len(u.Told) > 10 {
 		u.Told = u.Told[:10]
 	}

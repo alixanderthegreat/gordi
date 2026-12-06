@@ -360,6 +360,8 @@ func (m Model) submitText(text string) (tea.Model, tea.Cmd) {
 		return m.startTell(rest)
 	case "untell":
 		return m.startUntell(rest)
+	case "private":
+		return m.startPrivate(rest)
 	case "write":
 		return m.freeWrite(rest)
 	case "chat":
@@ -536,6 +538,8 @@ func (m Model) renderInputArea() string {
 		prompt = searchLabelStyle.Render("+ ")
 	case "untell":
 		prompt = searchLabelStyle.Render("- ")
+	case "private":
+		prompt = searchLabelStyle.Render("* ")
 	case "write":
 		prompt = statusStyle.Render(". ")
 	}

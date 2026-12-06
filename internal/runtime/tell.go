@@ -21,7 +21,8 @@ import (
 //	+ some text      a note, titled from its first line, tagged gordi and told
 //	+ path/to/x.md   a note, from the file
 //	+ path/to/x.txt  a book
-//	- a note         takes it out again (Untell), by its name or its title
+//	- a note         takes it out again (Untell), by its name or its title; a private note first
+//	* some text      a private note: Gordi's journal alone, never the library (KeepPrivate)
 //
 // It goes through the library's own client (library_cli), which writes the note into the notes
 // repo, commits and pushes it, and has the library index it.
@@ -104,6 +105,12 @@ func (loop *ConversationLoop) Untell(ctx context.Context, note string) (string, 
 	if note == "" {
 		return "", errors.New("name the note to take out")
 	}
+	// A private note ("*") first: it never reached the library, so taking it out is the journal's.
+	if removed, err := loop.Journal.RemovePrivate(note); err != nil {
+		return "", fmt.Errorf("the journal: %w", err)
+	} else if removed != "" {
+		return "taken out of Gordi's journal: " + removed, nil
+	}
 	cli := loop.libraryCLI()
 	if cli == "" {
 		return "", ErrNoLibraryCLI
@@ -127,6 +134,26 @@ func (loop *ConversationLoop) Untell(ctx context.Context, note string) (string, 
 		said = "removed"
 	}
 	return said, nil
+}
+
+// KeepPrivate keeps a note in Gordi's journal alone ("*", greatproject #1645): never the library,
+// so no other agent reads it. Gordi's trail finds it again by its words; "-" takes it out.
+func (loop *ConversationLoop) KeepPrivate(note string) (string, error) {
+	note = strings.TrimSpace(note)
+	if note == "" {
+		return "", errors.New("nothing to keep")
+	}
+	if loop.Journal == nil {
+		return "", errors.New("no journal: a private note has nowhere to go")
+	}
+	session := ""
+	if loop.Session != nil {
+		session = loop.Session.ID
+	}
+	if err := loop.Journal.RecordPrivate(loop.clock(), session, note); err != nil {
+		return "", err
+	}
+	return "kept in Gordi's journal, never the library", nil
 }
 
 // tellFile is input as a file to tell, when it names one ("~/" for home).

@@ -20,9 +20,10 @@ func TestBuild(t *testing.T) {
 			{ID: "book:a-book#3", Kind: "book", Found: 3, Carried: 0, Last: now},
 			{ID: "note:once-useful", Kind: "note", Found: 0, Last: now.Add(-60 * 24 * time.Hour)},
 		},
-		Empty: []journal.Step{{At: now, Text: "where the backups go"}, {At: now, Text: "Where the backups go"}},
-		Told:  []journal.Step{{Kind: journal.LabelUntold, At: now, Text: "loud"}, {Kind: journal.LabelTold, At: now.Add(-time.Hour), Text: "a new rule"}},
-		Began: now.Add(-90 * 24 * time.Hour), // old enough for stale to mean stale
+		Empty:   []journal.Step{{At: now, Text: "where the backups go"}, {At: now, Text: "Where the backups go"}},
+		Told:    []journal.Step{{Kind: journal.LabelUntold, At: now, Text: "loud"}, {Kind: journal.LabelTold, At: now.Add(-time.Hour), Text: "a new rule"}},
+		Began:   now.Add(-90 * 24 * time.Hour), // old enough for stale to mean stale
+		Private: []journal.Step{{Kind: journal.LabelPrivate, At: now, Text: "a private thing\nmore"}},
 	}
 	notes := []recall.NoteSummary{
 		{Name: "retry-rules", Title: "Retry rules"},
@@ -55,7 +56,7 @@ func TestBuild(t *testing.T) {
 		t.Errorf("told %+v", b.Told)
 	}
 	text := b.Text()
-	for _, want := range []string{"4 notes, 1 linked but unwritten", "the last 30 days (the journal began 2026-09-07)", "Earns its keep", "Noise (found 3+", "→ + write it", "Stale (no search", "Lately told"} {
+	for _, want := range []string{"4 notes, 1 linked but unwritten", "the last 30 days (the journal began 2026-09-07)", "Earns its keep", "Noise (found 3+", "→ + write it", "Stale (no search", "Private (1, Gordi's journal alone", "*  12-06 09:00 a private thing …", "Lately told"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("text lacks %q:\n%s", want, text)
 		}
