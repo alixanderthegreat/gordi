@@ -9,6 +9,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      # Ubuntu 24.04 keeps unprivileged user namespaces behind AppArmor, and Chrome's sandbox needs them:
+      # without this, the browser test can't start Chrome ("No usable sandbox"). gordi runs Chrome sandboxed.
+      - name: allow the browser sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: vet
         run: go vet ./...
       - name: test
