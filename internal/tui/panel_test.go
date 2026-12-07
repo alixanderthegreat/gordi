@@ -39,7 +39,7 @@ func TestPanelTakesTheHeaderHintsAndStatus(t *testing.T) {
 		return m, ansi.Strip(m.View())
 	}
 	wide, w := view(130)
-	if strings.Contains(w, "Enter=search") || strings.Contains(w, "[openai] ") {
+	if strings.Contains(w, "Enter=chat") || strings.Contains(w, "[openai] ") {
 		t.Errorf("wide: the hint or header row is still across the chat")
 	}
 	for _, want := range []string{"Coder-7B-Instruct", "openai · " + appVersion, "default", "session …", "/help help & keys"} {
@@ -53,7 +53,7 @@ func TestPanelTakesTheHeaderHintsAndStatus(t *testing.T) {
 		}
 	}
 	narrow, n := view(90)
-	if !strings.Contains(n, "Enter=search") || !strings.Contains(n, "Gordi "+appVersion+"  default") || !strings.Contains(n, "[openai] Coder-7B-Instruct") {
+	if !strings.Contains(n, "Enter=chat") || !strings.Contains(n, "Gordi "+appVersion+"  default") || !strings.Contains(n, "[openai] Coder-7B-Instruct") {
 		t.Errorf("narrow: the hint, header or status rows are gone")
 	}
 	for _, line := range strings.Split(n, "\n") {
@@ -67,7 +67,7 @@ func TestPanelTakesTheHeaderHintsAndStatus(t *testing.T) {
 	// Narrow, a rule under the input keeps the text off the hint row.
 	nl := strings.Split(n, "\n")
 	for i, line := range nl {
-		if strings.HasPrefix(line, "Enter=search") && (i < 1 || !strings.HasPrefix(nl[i-1], "───")) {
+		if strings.HasPrefix(line, "Enter=chat") && (i < 1 || !strings.HasPrefix(nl[i-1], "───")) {
 			t.Errorf("no rule above the hint row: %q", nl[max(i-1, 0)])
 		}
 	}
@@ -91,8 +91,8 @@ func TestCtrlPPutsThePanelAway(t *testing.T) {
 	}
 	m := press(start())
 	v := ansi.Strip(m.View())
-	if m.viewport.Width != 130 || !strings.Contains(v, "Enter=search") || strings.Contains(v, "/help help & keys") {
-		t.Errorf("hidden: viewport %d wide, hint row %v, panel %v", m.viewport.Width, strings.Contains(v, "Enter=search"), strings.Contains(v, "/help help & keys"))
+	if m.viewport.Width != 130 || !strings.Contains(v, "Enter=chat") || strings.Contains(v, "/help help & keys") {
+		t.Errorf("hidden: viewport %d wide, hint row %v, panel %v", m.viewport.Width, strings.Contains(v, "Enter=chat"), strings.Contains(v, "/help help & keys"))
 	}
 	if !start().panelHidden {
 		t.Errorf("a new session didn't start with the panel away")

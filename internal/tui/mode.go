@@ -23,11 +23,11 @@ func (m Model) input() string {
 }
 
 // takeMode moves a mark that leads the text into the mode, when the line is still that mark's:
-// "./x" and ".." stay searches, so a "." followed by one of those goes back into the text.
+// "./x" and ".." stay plain messages, so a "." followed by one of those goes back into the text.
 func (m Model) takeMode() Model {
 	v := m.textarea.Value()
 	if m.mode == "" && v != "" && strings.Contains(modeMarks, v[:1]) {
-		if kind, _ := route(v); kind != "search" || v[:1] == searchMark {
+		if kind, _ := route(v); kind != "chat" || v[:1] == chatMark {
 			m.mode = v[:1]
 			m.textarea.SetValue(strings.TrimPrefix(v[1:], " "))
 			m.textarea.CursorEnd()

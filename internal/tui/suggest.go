@@ -19,7 +19,7 @@ import (
 // ghost text in the empty input, and Tab takes it into the box to edit or send. It never sends
 // itself. Each one is logged with what the user then sent, so whether they help is measured.
 
-const inputPlaceholder = "Search, or > to chat · ! shell · / commands"
+const inputPlaceholder = "Message, or ? to search · @ web · ! shell · / commands"
 
 type nextSuggestion struct {
 	gen    int    // which turn's suggestion is wanted: a late answer for an older turn is dropped
