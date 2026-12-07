@@ -348,7 +348,7 @@ func (m Model) handleSubmit() (tea.Model, tea.Cmd) {
 }
 
 // submitText routes text by its first character (search.go): "!" runs a shell command, "/" a
-// Gordi command, ">" goes to the model, "@" searches the web, and the rest - "?" or nothing - is a search.
+// Gordi command, "?" searches the library, "@" the web, and the rest - ">" or nothing - goes to the model.
 func (m Model) submitText(text string) (tea.Model, tea.Cmd) {
 	kind, rest := route(text)
 	switch kind {
@@ -420,7 +420,7 @@ func (m Model) startTurn(text string) (tea.Model, tea.Cmd) {
 }
 
 // hintLine lists the chat screen's keys.
-const hintLine = "Enter=search  >=chat  +=tell  .=write  !=shell  /=command  Alt+Enter=newline"
+const hintLine = "Enter=chat  ?=search  +=tell  .=write  !=shell  /=command  Alt+Enter=newline"
 
 // View draws the current screen.
 func (m Model) View() string {
@@ -525,15 +525,15 @@ func (m Model) renderInputArea() string {
 	}
 	lines := strings.Split(ta.View(), "\n")
 	completing := m.completing()
-	// The prompt says where Enter sends it (search.go): a search unless the first character says
+	// The prompt says where Enter sends it (search.go): the model unless the first character says
 	// otherwise.
-	prompt := searchLabelStyle.Render("? ")
+	prompt := inputPromptStyle.Render("> ")
 	switch kind, _ := route(strings.TrimSpace(m.input())); kind {
+	case "search":
+		prompt = searchLabelStyle.Render("? ")
 	case "shell":
 		// A red exclamation in the prompt's two columns, so it can't pass for a message.
 		prompt = shellPromptStyle.Render("❗")
-	case "chat":
-		prompt = inputPromptStyle.Render("> ")
 	case "command":
 		prompt = inputPromptStyle.Render("/ ")
 	case "tell":

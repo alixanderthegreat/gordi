@@ -36,7 +36,7 @@ func fakeLibrary(t *testing.T) string {
 
 func TestRoute(t *testing.T) {
 	for _, c := range []struct{ in, kind, rest string }{
-		{"why does run retry", "search", "why does run retry"},
+		{"why does run retry", "chat", "why does run retry"},
 		{"? why does run retry", "search", "why does run retry"},
 		{"> why does run retry", "chat", "why does run retry"},
 		{">why", "chat", "why"},
@@ -47,8 +47,8 @@ func TestRoute(t *testing.T) {
 		{"* a private thing", "private", "a private thing"},
 		{"@ qwen 3.8 release notes", "web", "qwen 3.8 release notes"},
 		{"@qwen", "web", "qwen"},
-		{"me@example.com", "search", "me@example.com"}, // "@" routes only first
-		{"what's 2 > 1?", "search", "what's 2 > 1?"},   // only the first character routes
+		{"me@example.com", "chat", "me@example.com"}, // "@" routes only first
+		{"what's 2 ? 1", "chat", "what's 2 ? 1"},     // only the first character routes
 	} {
 		if k, r := route(c.in); k != c.kind || r != c.rest {
 			t.Errorf("route(%q) = %q %q, want %q %q", c.in, k, r, c.kind, c.rest)
@@ -59,23 +59,23 @@ func TestRoute(t *testing.T) {
 // TestPromptSaysWhereEnterSends: one box, and its prompt says what Enter does with what's in it.
 func TestPromptSaysWhereEnterSends(t *testing.T) {
 	m := readyModel(t)
-	for value, want := range map[string]string{"": "? ", "why": "? ", "> why": "> ", "!ls": "❗", "/help": "/ ", "+ a note": "+ ", "- a note": "- ", "@ news": "@ "} {
+	for value, want := range map[string]string{"": "> ", "why": "> ", "? why": "? ", "> why": "> ", "!ls": "❗", "/help": "/ ", "+ a note": "+ ", "- a note": "- ", "@ news": "@ "} {
 		m.textarea.SetValue(value)
 		if got := plain(m.renderInputArea()); !strings.HasPrefix(got, want) {
 			t.Errorf("prompt for %q: %q, want it to start %q", value, got, want)
 		}
 	}
-	if !m.avatarShown() && !strings.Contains(plain(m.View()), "Enter=search  >=chat") {
-		t.Error("the hint line doesn't say Enter searches")
+	if !m.avatarShown() && !strings.Contains(plain(m.View()), "Enter=chat  ?=search") {
+		t.Error("the hint line doesn't say Enter sends to the model")
 	}
 }
 
-// TestPlainTextSearches: Enter on plain text searches, shows the hits under the query, and
+// TestQuestionMarkSearches: Enter on "? text" searches, shows the hits under the query, and
 // doesn't start a turn.
-func TestPlainTextSearches(t *testing.T) {
+func TestQuestionMarkSearches(t *testing.T) {
 	m := readyModel(t)
 	m.loop.Searcher = recall.New(fakeLibrary(t), "")
-	m.textarea.SetValue("why does run retry")
+	m.textarea.SetValue("? why does run retry")
 	next, cmd := m.handleSubmit()
 	m = next.(Model)
 	if cmd == nil || !m.searching || m.state != stateInput || !strings.Contains(plain(m.viewBuf), "? why does run retry") {
@@ -135,20 +135,25 @@ func TestBriefIsGhostTextForTheModel(t *testing.T) {
 	}
 }
 
-// TestSearchMidTurnWaits: mid-turn, a search is queued for when the turn ends; "> " still reaches
-// the model at its next step.
+// TestSearchMidTurnWaits: mid-turn, a search is queued for when the turn ends; a message, plain or
+// "> ", still reaches the model at its next step.
 func TestSearchMidTurnWaits(t *testing.T) {
 	m := readyModel(t)
 	m.state = stateBusy
-	m.textarea.SetValue("why")
+	m.textarea.SetValue("? why")
 	next, _, done := m.handleBusyKey(tea.KeyMsg{Type: tea.KeyEnter})
-	if m = next.(Model); !done || m.queued != "why" || m.searching {
+	if m = next.(Model); !done || m.queued != "? why" || m.searching {
 		t.Errorf("mid-turn search: queued %q, searching %v", m.queued, m.searching)
 	}
 	m.textarea.SetValue("> and the tests too")
 	next, _, _ = m.handleBusyKey(tea.KeyMsg{Type: tea.KeyEnter})
 	if m = next.(Model); !strings.Contains(plain(m.streamBuf), "You: and the tests too") {
 		t.Errorf("mid-turn > message: %q", plain(m.streamBuf))
+	}
+	m.textarea.SetValue("and the docs")
+	next, _, _ = m.handleBusyKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if m = next.(Model); !strings.Contains(plain(m.streamBuf), "You: and the docs") || m.queued != "? why" {
+		t.Errorf("mid-turn plain message: %q, queued %q", plain(m.streamBuf), m.queued)
 	}
 }
 
@@ -194,9 +199,9 @@ func TestPlusTells(t *testing.T) {
 }
 
 // TestDotWrites: ". text" goes into the conversation as the user's words with no turn started;
-// "./script" and "..." are searches, not writes.
+// "./script" and "..." are messages, not writes.
 func TestDotWrites(t *testing.T) {
-	for in, kind := range map[string]string{". a thought": "write", "./run.sh": "search", "... and then": "search"} {
+	for in, kind := range map[string]string{". a thought": "write", "./run.sh": "chat", "... and then": "chat"} {
 		if k, _ := route(in); k != kind {
 			t.Errorf("route(%q) = %s, want %s", in, k, kind)
 		}

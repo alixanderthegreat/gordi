@@ -121,7 +121,7 @@ func TestViews(t *testing.T) {
 		t.Skip("panel always shown at this size")
 	}
 	v := plain(m.View())
-	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=search  >=chat  +=tell  .=write  !=shell  /=command  Alt+Enter=newline", "Session: ", "? "} {
+	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=chat  ?=search  +=tell  .=write  !=shell  /=command  Alt+Enter=newline", "Session: ", "> "} {
 		if !strings.Contains(v, w) {
 			t.Errorf("chat view lacks %q", w)
 		}
@@ -164,10 +164,10 @@ func TestViews(t *testing.T) {
 	m.textarea.SetValue("line one\nline two")
 	m = m.fitInput()
 	area := plain(m.renderInputArea())
-	if !strings.HasPrefix(area, "? ") || !strings.Contains(area, "line one") || !strings.Contains(area, "line two") || strings.Count(area, "\n") != 1 {
+	if !strings.HasPrefix(area, "> ") || !strings.Contains(area, "line one") || !strings.Contains(area, "line two") || strings.Count(area, "\n") != 1 {
 		t.Errorf("input area %q", area)
 	}
-	for value, want := range map[string]string{"!ls -la": "❗", "  !git status": "❗", "say !hi": "? ", "> say !hi": "> ", "/help": "/ "} {
+	for value, want := range map[string]string{"!ls -la": "❗", "  !git status": "❗", "say !hi": "> ", "? say !hi": "? ", "/help": "/ "} {
 		m.textarea.SetValue(value)
 		if area := plain(m.renderInputArea()); !strings.HasPrefix(area, want) {
 			t.Errorf("input %q: prompt %q, want it to start %q", value, area, want)

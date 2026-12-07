@@ -10,11 +10,11 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// search.go: search first, inference second (greatproject #1625), in one box. What's typed is a
-// search unless its first character says otherwise:
+// search.go: search and the model in one box (greatproject #1625). What's typed goes to the model
+// unless its first character says otherwise:
 //
-//	?  or nothing  search the library: no model; the hits show, and go with the next message
-//	>              send to the model
+//	>  or nothing  send to the model
+//	?              search the library: no model; the hits show, and go with the next message
 //	!              run a shell command
 //	/              a Gordi command
 //	+              tell the library: a note, or a file (tell.go)
@@ -56,7 +56,7 @@ func route(text string) (kind, rest string) {
 	case strings.HasPrefix(text, webMark):
 		return "web", strings.TrimSpace(text[len(webMark):])
 	}
-	return "search", strings.TrimSpace(text)
+	return "chat", strings.TrimSpace(text)
 }
 
 // searchDoneMsg is a finished search.

@@ -60,7 +60,7 @@ func (m Model) panelInfo() []string {
 	}
 	lines = append(lines, rule)
 	for _, k := range [][2]string{
-		{"Enter", "search"}, {">", "chat"}, {"Shift+Tab", "mode"}, {"Ctrl+P", "hide panel"}, {"/help", "help & keys"},
+		{"Enter", "chat"}, {"?", "search"}, {"Shift+Tab", "mode"}, {"Ctrl+P", "hide panel"}, {"/help", "help & keys"},
 	} {
 		lines = append(lines, userLabelStyle.Render(k[0])+" "+statusStyle.Render(k[1]))
 	}

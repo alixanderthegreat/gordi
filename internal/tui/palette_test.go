@@ -26,7 +26,7 @@ func TestPalette(t *testing.T) {
 	m := readyModel(t)
 	m.loop.Session.Messages = append(m.loop.Session.Messages, api.Message{Role: "assistant", Content: []api.ContentBlock{{Type: "text", Text: "Merged. To deploy:\n\n```\n! ssh core 'scripts/deploy.sh worker'\n```"}}})
 	m.history.Push("/compact")
-	m.history.Push("jobber dry run")
+	m.history.Push("? jobber dry run")
 	m.history.Push("> hello")
 	m.suggest.text = "check the worker's log"
 
@@ -87,7 +87,7 @@ func TestPalette_onlyALoneMark(t *testing.T) {
 // last search typed; a later suggestion's search replaces it.
 func TestPalette_searchFromTheModel(t *testing.T) {
 	m := readyModel(t)
-	m.history.Push("an old search")
+	m.history.Push("? an old search")
 	m.suggest.gen = 3
 	m = m.showSuggestion(suggestionMsg{gen: 3, text: "deploy the worker", search: "worker deploy queue-ok"})
 	m.textarea.SetValue("?")
