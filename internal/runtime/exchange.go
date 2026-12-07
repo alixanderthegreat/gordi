@@ -91,7 +91,7 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 	var totalIn, totalOut, totalCached, calls, lastIn, lastCached int
 	streak := 0 // invalid tool inputs in a row, across the whole exchange
 	loop.repeats = repeatGuard{}
-	toolRounds, nudged := 0, false
+	toolRounds, nudged, nudgedSilent := 0, false, false
 
 	for first := true; ; first = false {
 		// Tool rounds grow the history, so compaction is checked before every request. The turn's
@@ -148,6 +148,17 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 				Content: []api.ContentBlock{{Type: "text", Text: promiseNudge}},
 			})
 			events <- TurnEvent{Type: TurnEventNote, Text: "the reply ended on a promise: nudged once to do it or report"}
+			continue
+		}
+		// Only the model's own end: a guard that stopped the turn ends it with no stop reason, and
+		// the user's Esc with "user_stopped"; neither is asked again.
+		if toolRounds > 0 && !nudgedSilent && stop != "" && stop != "user_stopped" && endsSilent(loop.Session.Messages) {
+			nudgedSilent = true
+			loop.Session.Messages = append(loop.Session.Messages, api.Message{
+				Role:    "user",
+				Content: []api.ContentBlock{{Type: "text", Text: silentNudge}},
+			})
+			events <- TurnEvent{Type: TurnEventNote, Text: "the model said nothing after its tools: nudged once to answer"}
 			continue
 		}
 		break
