@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,11 +29,50 @@ func TestEndsInLoop(t *testing.T) {
 		{"a ruler line", "Results\n" + strings.Repeat("─", 300), false},
 		{"dots", "Thinking" + strings.Repeat(".", 400), false},
 		{"a short phrase, long enough", strings.Repeat("Yes. ", 60), true}, // 300 bytes: a period of 60 repeats 5 times
+		{"a loop that numbers its passes", numbered(90, 4*6), true},
+		{"three numbered passes", numbered(90, 3*6), false},
+		{"a numbered list that doesn't repeat", distinctList(90, 30), false},
 	}
 	for _, c := range cases {
 		if got := endsInLoop(c.text); got != c.want {
 			t.Errorf("%s: endsInLoop = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// numberedPoints is one pass of a loop seen in a review: six points, said again and again,
+// numbered on from the last pass.
+var numberedPoints = []string{
+	"**The log should be in a Facts block.** It's a decision, a gate.",
+	"**The log should be under \"How work starts\" as a Facts block.** Or it should be a separate section.",
+	"**The log is dated, which is good.** But it's not in a Facts block.",
+	"**The log should be a Fact because it's a decision.** The rule says to add a dated entry.",
+	"**The log should be in a Facts block under \"How work starts\".**",
+	"**The log is the only place where the pick is recorded.** This is a design question.",
+}
+
+// numbered is n of the points, numbered from first on, after an opening that isn't a loop.
+func numbered(first, n int) string {
+	var b strings.Builder
+	b.WriteString("Here is what I found in the document.\n\n")
+	for i := range n {
+		fmt.Fprintf(&b, "%d. %s\n\n", first+i, numberedPoints[i%len(numberedPoints)])
+	}
+	return b.String()
+}
+
+// distinctList is n numbered points that each say something different.
+func distinctList(first, n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "%d. Point about section %c: its heading names %s.\n", first+i, 'A'+rune(i%26), strings.Repeat("x", i%7+1))
+	}
+	return b.String()
+}
+
+func TestCollapseDigits(t *testing.T) {
+	if got := collapseDigits("90. a 102. b 7c"); got != "0. a 0. b 0c" {
+		t.Errorf("collapseDigits = %q", got)
 	}
 }
 
