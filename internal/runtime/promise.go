@@ -21,6 +21,30 @@ const promiseNudge = "[Gordi] Your reply ends by saying what you'll do next, and
 	"never happens. Do that step now with a tool call, or end the turn with a report: what was done, " +
 	"with proof (the path, commit or link), and what waits on the user."
 
+// A step after tool calls can end with nothing for the user at all: the model reasoned, then
+// stopped, with no text and no call (seen: a file written, and the list the user asked for never
+// shown). The loop nudges once to answer.
+const silentNudge = "[Gordi] Your last step ended without a word to the user: the tools ran, but they saw " +
+	"nothing. Answer them now: what they asked for, and what you did, with proof (the path or result)."
+
+// endsSilent reports whether the session ends with nothing said to the user since the last tool
+// results: no assistant message after them, or one with no text.
+func endsSilent(msgs []api.Message) bool {
+	if len(msgs) == 0 {
+		return false
+	}
+	last := msgs[len(msgs)-1]
+	if last.Role != "assistant" {
+		return true
+	}
+	for _, b := range last.Content {
+		if b.Type == "tool_use" || (b.Type == "text" && strings.TrimSpace(b.Text) != "") {
+			return false
+		}
+	}
+	return true
+}
+
 // endsOnPromise reports whether an assistant message's text ends by announcing a next step. It
 // reads the last sentence only: a promise earlier in a reply that went on to report isn't one.
 func endsOnPromise(m api.Message) bool {

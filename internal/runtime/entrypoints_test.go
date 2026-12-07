@@ -27,6 +27,7 @@ type scriptedClient struct {
 	repeat   bool
 	reply    string // the text answer, "done" when empty
 	fail     int    // fail this many requests before answering, like an overflow
+	silent   int    // answer this many times with nothing at all - no text, no call - like a model that only thought
 	requests []api.CreateMessageRequest
 }
 
@@ -59,6 +60,9 @@ func (c *scriptedClient) StreamResponse(_ context.Context, req api.CreateMessage
 		ch <- api.StreamEvent{Type: api.EventContentBlockDelta, Delta: api.Delta{Type: "input_json_delta", PartialJSON: string(raw)}}
 		ch <- api.StreamEvent{Type: api.EventContentBlockStop}
 		ch <- api.StreamEvent{Type: api.EventMessageDelta, StopReason: "tool_use"}
+	} else if c.silent > 0 {
+		c.silent--
+		ch <- api.StreamEvent{Type: api.EventMessageDelta, StopReason: "end_turn"}
 	} else {
 		ch <- api.StreamEvent{Type: api.EventContentBlockStart, ContentBlock: api.ContentBlockInfo{Type: "text"}}
 		reply := c.reply

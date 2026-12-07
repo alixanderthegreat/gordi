@@ -49,3 +49,59 @@ func TestPromiseNudgedOnce(t *testing.T) {
 		t.Errorf("%d nudges, want 1", nudges)
 	}
 }
+
+// TestSilentEndNudgedOnce: a step after tool calls that says nothing at all gets one nudge to
+// answer, and the answer that follows ends the turn.
+func TestSilentEndNudgedOnce(t *testing.T) {
+	client := &scriptedClient{tool: "bash", input: map[string]any{"command": "true"}, silent: 1, reply: "Here is the list."}
+	loop := newScriptedLoop(client, nil)
+	if err := loop.SendMessage(context.Background(), "make me a list"); err != nil {
+		t.Fatal(err)
+	}
+	if n := silentNudges(loop.Session.Messages); n != 1 {
+		t.Errorf("%d nudges, want 1", n)
+	}
+	last := loop.Session.Messages[len(loop.Session.Messages)-1]
+	if last.Role != "assistant" || last.Content[0].Text != "Here is the list." {
+		t.Errorf("the turn ends on %+v, want the answer", last)
+	}
+}
+
+// TestSilentEndNudgedOnlyOnce: a model that stays silent is nudged once, and the turn ends.
+func TestSilentEndNudgedOnlyOnce(t *testing.T) {
+	client := &scriptedClient{tool: "bash", input: map[string]any{"command": "true"}, silent: 5}
+	loop := newScriptedLoop(client, nil)
+	if err := loop.SendMessage(context.Background(), "make me a list"); err != nil {
+		t.Fatal(err)
+	}
+	if n := silentNudges(loop.Session.Messages); n != 1 {
+		t.Errorf("%d nudges, want 1", n)
+	}
+	// The script calls its tool again after the nudge: call, silence, nudge, call, silence, end.
+	if len(client.requests) != 4 {
+		t.Errorf("%d requests, want 4: call, silence, call, silence", len(client.requests))
+	}
+}
+
+// TestEndsSilent: tool results with nothing after them, or a blank reply, are silence; an answer isn't.
+func TestEndsSilent(t *testing.T) {
+	if !endsSilent([]api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "tool_result"}}}}) {
+		t.Error("tool results with nothing after them: not silent")
+	}
+	if endsSilent([]api.Message{{Role: "assistant", Content: []api.ContentBlock{{Type: "text", Text: "ok"}}}}) {
+		t.Error("an answer counted as silence")
+	}
+	if !endsSilent([]api.Message{{Role: "assistant", Content: []api.ContentBlock{{Type: "text", Text: "  "}}}}) {
+		t.Error("blank text: not silent")
+	}
+}
+
+func silentNudges(msgs []api.Message) int {
+	n := 0
+	for _, m := range msgs {
+		if m.Role == "user" && len(m.Content) > 0 && strings.HasPrefix(m.Content[0].Text, "[Gordi] Your last step ended") {
+			n++
+		}
+	}
+	return n
+}
