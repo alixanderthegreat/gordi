@@ -49,7 +49,33 @@ func tailPeriod(text string, minLen, repeats, maxPeriod int) int {
 }
 
 // endsInLoop reports whether text ends in a loop at Antidoom's definition, leaving out ruler lines.
+// A loop that numbers its passes ("90. ... 96. ... 102.") is never repeated byte for byte, so the
+// text is also read with each run of digits as one 0 (greatproject #1458).
 func endsInLoop(text string) bool {
+	return endsInExactLoop(text) || endsInExactLoop(collapseDigits(text))
+}
+
+// collapseDigits is text with each run of ASCII digits replaced by a single 0.
+func collapseDigits(text string) string {
+	var b strings.Builder
+	b.Grow(len(text))
+	inRun := false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if c >= '0' && c <= '9' {
+			if !inRun {
+				b.WriteByte('0')
+			}
+			inRun = true
+			continue
+		}
+		inRun = false
+		b.WriteByte(c)
+	}
+	return b.String()
+}
+
+func endsInExactLoop(text string) bool {
 	p := tailPeriod(text, loopMinLen, loopMinRepeats, loopMaxPeriod)
 	if p == 0 {
 		return false
