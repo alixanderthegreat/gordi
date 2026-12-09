@@ -103,6 +103,7 @@ type Model struct {
 	// The avatar panel.
 	avatarFrame       int
 	panelHidden       bool
+	lastAnswer        string // the last finished answer as written, for Ctrl+Y (copy.go)
 	avatarTicking     bool
 	avatarToolRunning bool
 
@@ -298,6 +299,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onStreamUsage(msg)
 	case streamDoneMsg:
 		return m.onStreamDone(msg)
+	case copiedMsg:
+		return m.onCopied(msg)
 	case suggestionMsg:
 		return m.showSuggestion(msg), nil
 	case streamNoteMsg:
@@ -422,8 +425,14 @@ func (m Model) startTurn(text string) (tea.Model, tea.Cmd) {
 // hintLine lists the chat screen's keys.
 const hintLine = "Enter=chat  ?=search  +=tell  .=write  !=shell  /=command  Alt+Enter=newline"
 
-// View draws the current screen.
+// View draws the current screen, without the spaces that only pad its rows (rowtrim.go), so a
+// selection copies the text and not the padding.
 func (m Model) View() string {
+	return trimRowEnds(m.view())
+}
+
+// view draws the current screen.
+func (m Model) view() string {
 	if !m.ready {
 		return "Initializing…\n"
 	}

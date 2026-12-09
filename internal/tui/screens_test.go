@@ -119,9 +119,10 @@ func TestHelp(t *testing.T) {
 	if _, c := m.handleHelpKey(key(tea.KeyCtrlC)); !isQuit(c) {
 		t.Error("ctrl+c")
 	}
-	view := ansi.Strip(m.viewHelp())
+	// The help scrolls: its first page and the rest of its body together hold every entry.
+	view := ansi.Strip(m.viewHelp() + "\n" + strings.Join(m.helpBody(), "\n"))
 	for _, w := range []string{"Gordi — Commands", "/login", "/model", "/voice", "/config", "/init", "/theme", "/status", "/card", "/mcp", "/cost",
-		"/clear", "/compact", "/session", "/help", "/exit", "/quit", "Alt+Enter", "Ctrl+U", "PgUp", "Ctrl+O", "Ctrl+R", "Shift+Tab", "!", "Ctrl+C"} {
+		"/clear", "/compact", "/session", "/help", "/exit", "/quit", "Alt+Enter", "Ctrl+U", "PgUp", "Ctrl+O", "Ctrl+R", "Shift+Tab", "!", "Ctrl+Y", "Ctrl+C"} {
 		if !strings.Contains(view, w) {
 			t.Errorf("help lacks %q", w)
 		}

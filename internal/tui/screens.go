@@ -204,6 +204,7 @@ var helpKeys = []helpSection{
 		{"Ctrl+T", "the thinking in full"},
 		{"Ctrl+P", "show or hide the side panel"},
 		{"Ctrl+R", "record; the transcript lands in the input"},
+		{"Ctrl+Y", "copy the last answer's code (or the whole answer), unwrapped"},
 		{"Shift+right-click", "select text to copy"},
 		{"Ctrl+C", "exit"},
 	}},

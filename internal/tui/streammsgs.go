@@ -154,6 +154,9 @@ func (m Model) onStreamUsage(msg streamUsageMsg) (tea.Model, tea.Cmd) {
 // onStreamDone moves the finished turn into the history, with its token line.
 func (m Model) onStreamDone(streamDoneMsg) (tea.Model, tea.Cmd) {
 	m.avatarToolRunning = false
+	if strings.TrimSpace(m.voice.reply) != "" {
+		m.lastAnswer = m.voice.reply // the text after the last tool call: the answer
+	}
 	m = m.closeMarkdown()
 	m = m.clearActivity()
 	if m.streamBuf != "" || m.hasStreamContent {
