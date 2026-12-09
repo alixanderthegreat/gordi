@@ -41,7 +41,7 @@ func TestPromiseNudgedOnce(t *testing.T) {
 	}
 	var nudges int
 	for _, m := range loop.Session.Messages {
-		if m.Role == "user" && len(m.Content) > 0 && strings.HasPrefix(m.Content[0].Text, "[Gordi] Your reply ends") {
+		if m.Role == "user" && len(m.Content) > 0 && strings.HasPrefix(m.Content[0].Text, "[Gordi] You ended") {
 			nudges++
 		}
 	}

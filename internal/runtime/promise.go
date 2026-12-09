@@ -17,15 +17,17 @@ var promiseTail = regexp.MustCompile(`(?i)(^|[.!:\n]\s*)(next:|next,|i'll |i wil
 // notAPromise are endings that start like one but hand the turn back: an offer or a request.
 var notAPromise = regexp.MustCompile(`(?i)let me know|i'll wait|i will wait|if you (want|like|say)|once you|when you|your call|\?\s*$`)
 
-const promiseNudge = "[Gordi] Your reply ends by saying what you'll do next, and the turn stops there, so it " +
-	"never happens. Do that step now with a tool call, or end the turn with a report: what was done, " +
-	"with proof (the path, commit or link), and what waits on the user."
+// The nudges are one bit wide, like the rest of what the harness puts in the session: a marker
+// that says what happened, and the step to take. They stay for the whole session, so every byte
+// costs tokens on every later request.
+const promiseNudge = "[Gordi] You ended by saying what you'll do next; the turn stops there, so it " +
+	"never happens. Do that step now with a tool call, or end the turn with a report."
 
 // A step after tool calls can end with nothing for the user at all: the model reasoned, then
 // stopped, with no text and no call (seen: a file written, and the list the user asked for never
 // shown). The loop nudges once to answer.
-const silentNudge = "[Gordi] Your last step ended without a word to the user: the tools ran, but they saw " +
-	"nothing. Answer them now: what they asked for, and what you did, with proof (the path or result)."
+const silentNudge = "[Gordi] Your last step ended without a word to the user. Answer them now: what " +
+	"they asked for, and what you did, with proof (the path or result)."
 
 // endsSilent reports whether the session ends with nothing said to the user since the last tool
 // results: no assistant message after them, or one with no text.
