@@ -10,8 +10,11 @@ import (
 )
 
 // compactSummaryMaxTokens leaves room for a reasoning model to think before it
-// writes the summary: thinking counts against the cap but never reaches it.
-const compactSummaryMaxTokens = 4096
+// writes the summary: thinking counts against the cap but never reaches it. At
+// 4096 a Qwen-class model's thinking ran the cap out on long sessions: two of a
+// day's compactions stopped at exactly 4096, so the summary was cut or never
+// written (greatproject #1913). The summary itself is at most 600 words.
+const compactSummaryMaxTokens = 8192
 
 // compactInstructionPrefix opens the turn added to the end of the conversation
 // to ask for its summary; compactInstruction completes it.

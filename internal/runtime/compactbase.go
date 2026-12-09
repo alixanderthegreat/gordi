@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -77,17 +78,29 @@ func ShouldCompact(inputTokens int, messages []api.Message, cfg *Config) bool {
 	return max(inputTokens, EstimateTokens(messages)) >= compactionThreshold(cfg)
 }
 
+// errSummaryCut is a reply that ran out at its token cap: a summary cut short loses its end (the
+// unfinished work, the facts), and one cut inside the thinking has no text at all (greatproject #1913).
+var errSummaryCut = errors.New("the reply ran out at its token cap")
+
 // collectStreamText drains ch and returns the text deltas joined, ignoring
-// thinking and everything else. An error event ends it at once.
+// thinking and everything else. An error event ends it at once; a reply that
+// stopped at its token cap is errSummaryCut, never taken as whole.
 func collectStreamText(ch <-chan api.StreamEvent) (string, error) {
 	var sb strings.Builder
+	cut := false
 	for ev := range ch {
 		switch {
 		case ev.Type == api.EventError:
 			return "", fmt.Errorf("stream error: %s", ev.ErrorMessage)
 		case ev.Type == api.EventContentBlockDelta && ev.Delta.Type == "text_delta":
 			sb.WriteString(ev.Delta.Text)
+		case ev.Type == api.EventMessageDelta:
+			// The OpenAI provider reports a cut as end_turn; its finish reason keeps "length".
+			cut = cut || ev.StopReason == "max_tokens" || ev.Usage.FinishReason == "length"
 		}
+	}
+	if cut {
+		return "", errSummaryCut
 	}
 	return sb.String(), nil
 }
