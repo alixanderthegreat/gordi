@@ -17,6 +17,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.openDetails(detailThinking), nil
 		case tea.KeyCtrlP:
 			return m.togglePanel()
+		case tea.KeyCtrlY:
+			return m.copyLastAnswer()
 		}
 
 		if m.completing() {
