@@ -53,17 +53,20 @@ type Config struct {
 
 	ContextWindow int
 
-	VoiceMode      string
-	STTModel       string
-	SpeechModel    string
-	SpeechVoice    string
-	TelemetryURL   string
-	AnswerTools    []string
-	SuggestNext    bool
-	CompressOutput bool
-	Recall         bool   // the recall part of the cue card (recall.go)
-	LibraryURL     string // where recall searches; empty: base_url's host with /library
-	LibraryCLI     string // the library's client that "+" tells things to (tell.go); empty: "library" on PATH
+	VoiceMode    string
+	STTModel     string
+	SpeechModel  string
+	SpeechVoice  string
+	TelemetryURL string
+	AnswerTools  []string
+	SuggestNext  bool
+	// CompactionLedger has the suggestion also note what each turn did, for compaction to merge
+	// (ledger.go, greatproject #1913). Needs SuggestNext.
+	CompactionLedger bool
+	CompressOutput   bool
+	Recall           bool   // the recall part of the cue card (recall.go)
+	LibraryURL       string // where recall searches; empty: base_url's host with /library
+	LibraryCLI       string // the library's client that "+" tells things to (tell.go); empty: "library" on PATH
 }
 
 // LoadConfig builds the config: defaults, then the global config file, then the environment.
@@ -102,6 +105,7 @@ func LoadConfig() *Config {
 		cfg.AnswerTools = g.AnswerTools
 		cfg.SpeechVoice = g.SpeechVoice
 		cfg.SuggestNext = g.SuggestNext
+		cfg.CompactionLedger = g.CompactionLedger
 		cfg.CompressOutput = g.CompressOutput
 		cfg.Recall = g.Recall
 		cfg.LibraryURL = g.LibraryURL

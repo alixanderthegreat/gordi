@@ -41,11 +41,12 @@ func (m Model) suggestCmd() tea.Cmd {
 		return nil
 	}
 	msgs := append([]api.Message(nil), m.loop.Session.Messages...)
+	mark := m.loop.LedgerMark(msgs) // the turn's span, for the ledger's note on it (compaction_ledger)
 	gen, loop := m.suggest.gen, m.loop
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
-		sg, err := loop.SuggestNextWithSearch(ctx, msgs)
+		sg, err := loop.SuggestNextWithNotes(ctx, msgs, mark)
 		if err != nil {
 			return nil
 		}
