@@ -84,7 +84,9 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 	loop.closeDanglingToolUses()
 	loop.startTurnStats(userText)
 	loop.prepareRecall(ctx, userText)
+	before := len(loop.Session.Messages)
 	loop.appendUserMessage(userText)
+	loop.markTurnStart(before)
 	loop.checkpoint(events)
 	loop.emitCard()
 
@@ -430,7 +432,8 @@ func (loop *ConversationLoop) ClearSession() {
 	s.CompactionSummary = ""
 	s.CompactionSections = nil
 	s.CompactionFacts = nil
-	s.CompactionCount = 0
+	s.clearLedger() // and CompactionCount
+	loop.ledgerTurn = ledgerTurnStart{}
 	loop.Compaction = CompactionState{}
 	loop.shellNotes = nil
 	loop.shellImages = nil
@@ -441,7 +444,12 @@ func (loop *ConversationLoop) ClearSession() {
 // is a warning: the history goes on in full, and the next request checks again.
 func (loop *ConversationLoop) compact(ctx context.Context, events chan<- TurnEvent, early bool) {
 	events <- TurnEvent{Type: TurnEventCompacting}
-	summary, err := CompactSession(ctx, loop.Client, loop.Config, loop.Session, loop.systemPrompt(), loop.allTools())
+	summary, run, err := compactSessionRun(ctx, loop.Client, loop.Config, loop.Session, loop.systemPrompt(), loop.allTools())
+	trigger := "threshold"
+	if early {
+		trigger = "early"
+	}
+	loop.emitCompact(run, trigger, err != nil)
 	if err != nil {
 		events <- TurnEvent{Type: TurnEventWarning, Text: fmt.Sprintf("couldn't compact the history, so it goes on in full: %v", err)}
 		return
@@ -452,6 +460,7 @@ func (loop *ConversationLoop) compact(ctx context.Context, events chan<- TurnEve
 		loop.stats.earlyCompactions++
 	}
 	loop.Session.Messages = append([]api.Message{GetContinuationMessage(summary)}, loop.Session.Messages...)
+	loop.ledgerShift(run.Cut)
 	loop.Compaction.LastInputTokens = 0
 	events <- TurnEvent{Type: TurnEventCompacted, Text: summary}
 }

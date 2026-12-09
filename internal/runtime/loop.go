@@ -57,6 +57,7 @@ type ConversationLoop struct {
 	lastRecall   recallStats      // the last lookup's numbers, for the cue card (recall.go)
 	saveFailed   bool             // the last checkpoint failed, so the next failure stays quiet
 	lastReply    time.Time        // when this process last had a reply from the model (compactearly.go)
+	ledgerTurn   ledgerTurnStart  // where the turn under way began, for its ledger note (ledger.go)
 	now          func() time.Time // nil: time.Now; tests set it
 }
 
@@ -238,7 +239,8 @@ func (loop *ConversationLoop) LoadNamedSession(id string) error {
 		return err
 	}
 	loop.Session = s
-	loop.lastReply = time.Time{} // the loaded session's own UpdatedAt says when it last had a reply
+	loop.ledgerTurn = ledgerTurnStart{} // its next turn marks its own start
+	loop.lastReply = time.Time{}        // the loaded session's own UpdatedAt says when it last had a reply
 	if u := loop.Usage; u != nil && s.TotalTurns > 0 {
 		u.TotalInput = s.TotalInputTokens
 		u.TotalOutput = s.TotalOutputTokens

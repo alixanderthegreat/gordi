@@ -63,6 +63,7 @@ For a hosted API, set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or run `gordi` an
 | `voice_mode` | `auto`, `on` or `off`; unset means no voice on this machine |
 | `stt_model`, `speech_model`, `speech_voice` | voice: transcription and speech go to the endpoint's `/audio/transcriptions` and `/audio/speech` (defaults `whisper-1`, `tts-1`) |
 | `suggest_next` | show your likely next message as ghost text; Tab takes it |
+| `compaction_ledger` | with `suggest_next`, the same request also notes what each turn did; a compaction they cover merges the notes instead of rereading the history |
 | `compress_output` | run commands through [rtk](https://github.com/rtk-ai/rtk) when it knows them, so the model reads a summary |
 | `answer_tools` | tools whose results are answers to read whole, not cut to a line |
 | `telemetry_url` | a server to send usage events to (counts, durations, tool names; never prompts or replies); nothing is sent when unset |

@@ -13,13 +13,15 @@ func (loop *ConversationLoop) ManualCompact(ctx context.Context) (string, error)
 	if len(loop.Session.Messages) == 0 {
 		return "", fmt.Errorf("nothing to compact: no messages in this session yet")
 	}
-	summary, err := CompactSession(ctx, loop.Client, loop.Config, loop.Session, loop.systemPrompt(), loop.allTools())
+	summary, run, err := compactSessionRun(ctx, loop.Client, loop.Config, loop.Session, loop.systemPrompt(), loop.allTools())
+	loop.emitCompact(run, "manual", err != nil)
 	if err != nil {
 		return "", err
 	}
 	loop.Compaction.CompactionCount++
 	contMsg := GetContinuationMessage(summary)
 	loop.Session.Messages = append([]api.Message{contMsg}, loop.Session.Messages...)
+	loop.ledgerShift(run.Cut)
 	loop.Compaction.LastInputTokens = 0
 	return summary, nil
 }

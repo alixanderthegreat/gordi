@@ -61,6 +61,10 @@ type GlobalConfig struct {
 	// SuggestNext shows the user's likely next message as ghost text after each reply, Tab
 	// to take it. Off unless set.
 	SuggestNext bool `json:"suggest_next"`
+	// CompactionLedger has the suggest_next request also write a few lines on what each turn did,
+	// kept with the session; a compaction they cover merges them instead of reading the whole history
+	// again. Off unless set; needs suggest_next.
+	CompactionLedger bool `json:"compaction_ledger"`
 	// CompressOutput runs the model's bash commands through rtk when it has a version of them -
 	// `go test` as `rtk go test` - so the model reads a summary of the output, not all of it.
 	// Needs rtk on PATH. Off unless set.

@@ -25,6 +25,9 @@ type Session struct {
 	CompactionSections []string `json:"compaction_sections,omitempty"`
 	CompactionFacts    []string `json:"compaction_facts,omitempty"`
 	CompactionCount    int      `json:"compaction_count,omitempty"`
+	// CompactionLedger is the notes on each turn since the last compaction (ledger.go), guarded by
+	// ledgerMu.
+	CompactionLedger []LedgerNote `json:"compaction_ledger,omitempty"`
 
 	// ReasoningMode is unused: kept so session files that carry it still load and keep it.
 	ReasoningMode string `json:"reasoning_mode,omitempty"`
@@ -80,7 +83,9 @@ func SaveSession(dir string, s *Session) error {
 		return fmt.Errorf("create session dir: %w", err)
 	}
 	s.UpdatedAt = time.Now()
+	ledgerMu.Lock() // a suggestion's notes may be arriving
 	data, err := json.MarshalIndent(s, "", "  ")
+	ledgerMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("marshal session: %w", err)
 	}

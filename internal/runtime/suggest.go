@@ -11,11 +11,13 @@ import (
 )
 
 // suggestAsk is the instruction added after the conversation for a next-prompt suggestion.
-const suggestAsk = "[Not from the user: a side request from the interface.] " +
+const suggestAsk = suggestAskLead + searchAsk + "Don't call a tool."
+
+// suggestAskLead is suggestAsk up to the search; ledger.go adds its notes after the search.
+const suggestAskLead = "[Not from the user: a side request from the interface.] " +
 	"Write the user's most likely next message to the assistant, as the user would type it: " +
 	"one line of at most 20 words, in the user's voice, not the assistant's - don't answer or " +
-	"carry on the assistant's reply. No quotes, no explanation. If you can't tell, write nothing. " +
-	searchAsk + "Don't call a tool."
+	"carry on the assistant's reply. No quotes, no explanation. If you can't tell, write nothing. "
 
 // searchAsk asks, in the same request, for the search that would help next (greatproject #1625):
 // the box searches before it chats, so the model's next search is as useful as its next message.
@@ -51,13 +53,25 @@ type Suggestion struct {
 
 // SuggestNextWithSearch is SuggestNext with the search the model expects next, from the same request.
 func (loop *ConversationLoop) SuggestNextWithSearch(ctx context.Context, messages []api.Message) (Suggestion, error) {
+	return loop.SuggestNextWithNotes(ctx, messages, LedgerMark{})
+}
+
+// SuggestNextWithNotes is SuggestNextWithSearch that, given the turn's mark (LedgerMark), also asks
+// for the ledger's notes on that turn and keeps them in the session (ledger.go). The zero mark asks
+// for none, and the request is SuggestNextWithSearch's exactly. A reply cut at the token limit gives
+// neither a suggestion nor notes.
+func (loop *ConversationLoop) SuggestNextWithNotes(ctx context.Context, messages []api.Message, mark LedgerMark) (Suggestion, error) {
 	if len(messages) == 0 || messages[len(messages)-1].Role != "assistant" {
 		return Suggestion{}, nil
 	}
-	ask := api.Message{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: suggestAsk}}}
+	askText, maxTokens := suggestAsk, suggestMaxTokens
+	if mark.ok {
+		askText, maxTokens = suggestAskLead+searchAsk+ledgerAsk+"Don't call a tool.", ledgerMaxTokens
+	}
+	ask := api.Message{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: askText}}}
 	req := api.CreateMessageRequest{
 		Model:     loop.Config.Model,
-		MaxTokens: suggestMaxTokens,
+		MaxTokens: maxTokens,
 		System:    loop.systemPrompt(),
 		Messages:  append(append([]api.Message(nil), messages...), ask),
 		Tools:     loop.allTools(),
@@ -72,6 +86,11 @@ func (loop *ConversationLoop) SuggestNextWithSearch(ctx context.Context, message
 	text, cut, err := collectSuggestion(ch)
 	if err != nil || cut {
 		return Suggestion{}, err // a suggestion cut off by the token limit is never shown half-written
+	}
+	if mark.ok {
+		var notes string
+		text, notes = splitNotes(text)
+		mark.session.addLedgerNote(mark, notes)
 	}
 	return splitSuggestion(text), nil
 }
