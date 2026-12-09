@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -244,5 +245,84 @@ func TestRetainRecentKeepsAQuarter(t *testing.T) {
 	kept := retainRecent(big, cfg)
 	if text := kept[len(kept)-1].Content[0].Content[0].Text; len(text) > thr/8*charsPerToken+200 || !strings.Contains(text, "dropped when the conversation was compacted") {
 		t.Errorf("a result over an eighth of the threshold kept %d characters", len(text))
+	}
+}
+
+// TestCollectStreamTextRefusesACutReply: a reply that ran out at its token cap is reported as cut,
+// whichever way the provider says so, and its partial text is never returned as a summary.
+func TestCollectStreamTextRefusesACutReply(t *testing.T) {
+	for _, end := range []api.StreamEvent{
+		{Type: api.EventMessageDelta, StopReason: "max_tokens"},
+		{Type: api.EventMessageDelta, StopReason: "end_turn", Usage: api.UsageDelta{FinishReason: "length"}},
+	} {
+		ch := make(chan api.StreamEvent, 4)
+		ch <- api.StreamEvent{Type: api.EventContentBlockDelta, Delta: api.Delta{Type: "text_delta", Text: "worked on step 1, and the unfin"}}
+		ch <- end
+		close(ch)
+		if got, err := collectStreamText(ch); !errors.Is(err, errSummaryCut) || got != "" {
+			t.Errorf("%+v: collectStreamText = %q, %v; want the cut reported", end, got, err)
+		}
+	}
+}
+
+// cutClient plays a model whose thinking runs out the cap on the first `cut` requests, so they end
+// with no text, and answers the rest with a summary.
+type cutClient struct {
+	cut      int
+	requests []api.CreateMessageRequest
+}
+
+func (c *cutClient) StreamResponse(_ context.Context, req api.CreateMessageRequest) (<-chan api.StreamEvent, error) {
+	c.requests = append(c.requests, req)
+	ch := make(chan api.StreamEvent, 4)
+	defer close(ch)
+	if len(c.requests) <= c.cut {
+		ch <- api.StreamEvent{Type: api.EventContentBlockDelta, Delta: api.Delta{Type: "thinking_delta", Text: "let me think about all of this"}}
+		ch <- api.StreamEvent{Type: api.EventMessageDelta, StopReason: "end_turn", Usage: api.UsageDelta{FinishReason: "length"}}
+		return ch, nil
+	}
+	ch <- api.StreamEvent{Type: api.EventContentBlockDelta, Delta: api.Delta{Type: "text_delta", Text: "worked on the parser\nFACTS:\n- decided option 2"}}
+	ch <- api.StreamEvent{Type: api.EventMessageDelta, StopReason: "end_turn"}
+	return ch, nil
+}
+
+// TestCompactionNeverTakesACutSummary: the summary request that ran out its cap (two a day did at
+// 4096, greatproject #1913) falls back to the transcript; when that runs out too, compaction fails
+// and the session is left as it was, never shortened around a summary cut short.
+func TestCompactionNeverTakesACutSummary(t *testing.T) {
+	if compactSummaryMaxTokens < 8192 {
+		t.Errorf("compactSummaryMaxTokens = %d: a thinking model ran 4096 out", compactSummaryMaxTokens)
+	}
+	history := func() []api.Message {
+		var ms []api.Message
+		for i := 0; i < 8; i++ {
+			ms = append(ms, say("user", fmt.Sprintf("step %d", i)), say("assistant", "done"))
+		}
+		return ms
+	}
+	cfg := &Config{Model: "test-model", MaxTokens: 1024, ContextWindow: 40960, CompactionKeepRecent: 2}
+
+	once := &cutClient{cut: 1}
+	loop := NewConversationLoop(cfg, once)
+	loop.Session.Messages = history()
+	if _, err := loop.ManualCompact(context.Background()); err != nil {
+		t.Fatalf("one cut: %v", err)
+	}
+	if len(once.requests) < 2 || len(once.requests[1].System) != 0 {
+		t.Errorf("one cut: %d requests; the second should be the transcript fallback", len(once.requests))
+	}
+	if !strings.Contains(loop.Session.CompactionSummary, "worked on the parser") {
+		t.Errorf("one cut: summary %q", loop.Session.CompactionSummary)
+	}
+
+	twice := &cutClient{cut: 2}
+	loop = NewConversationLoop(cfg, twice)
+	loop.Session.Messages = history()
+	before := len(loop.Session.Messages)
+	if _, err := loop.ManualCompact(context.Background()); err == nil || !errors.Is(err, errSummaryCut) {
+		t.Errorf("two cuts: err %v, want the cut", err)
+	}
+	if len(loop.Session.Messages) != before || loop.Session.CompactionSummary != "" {
+		t.Errorf("two cuts: the session changed: %d messages (was %d), summary %q", len(loop.Session.Messages), before, loop.Session.CompactionSummary)
 	}
 }
