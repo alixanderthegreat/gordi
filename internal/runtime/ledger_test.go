@@ -273,9 +273,10 @@ func TestLedgerNotesArriveDuringACompaction(t *testing.T) {
 	wg.Wait()
 }
 
-// TestCompactionAsksNoThinking: every request a compaction makes - the ledger merge, the summary from
-// the history, the transcript fallback, the fold - asks the model not to think first (greatproject #1945),
-// and a turn's own request never does.
+// TestCompactionAsksNoThinking: the requests a compaction makes on prompts of their own - the transcript
+// fallback, the fold - ask the model not to think first; the ledger merge and the summary from the history,
+// which share the conversation's prefix, keep thinking on under a budget so the cache still matches
+// (greatproject #1945); a turn's own request does neither.
 func TestCompactionAsksNoThinking(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -309,7 +310,12 @@ func TestCompactionAsksNoThinking(t *testing.T) {
 				t.Fatal("VOID: no request was made")
 			}
 			for i, r := range c.requests {
-				if !r.NoThinking {
+				onHistory := len(r.Messages) > 1 // the summary appended to the conversation
+				switch {
+				case onHistory && (r.NoThinking || r.ThinkingBudget != compactThinkingBudget):
+					t.Errorf("request %d (%.40q), on the history: NoThinking %v, budget %d; want thinking on, budget %d",
+						i, lastText(r), r.NoThinking, r.ThinkingBudget, compactThinkingBudget)
+				case !onHistory && !r.NoThinking:
 					t.Errorf("request %d (%.40q) asks for thinking", i, lastText(r))
 				}
 			}
@@ -332,8 +338,8 @@ func TestCompactionAsksNoThinking(t *testing.T) {
 		if _, err := loop.SuggestNextWithNotes(context.Background(), loop.Session.Messages, m); err != nil {
 			t.Fatal(err)
 		}
-		if c.requests[0].NoThinking {
-			t.Error("the suggestion asks for no thinking: only compaction's own requests do")
+		if c.requests[0].NoThinking || c.requests[0].ThinkingBudget != 0 {
+			t.Error("the suggestion limits its thinking: only compaction's own requests do")
 		}
 	})
 }

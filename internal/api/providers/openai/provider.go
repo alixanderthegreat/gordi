@@ -161,6 +161,8 @@ type oaiRequest struct {
 	// ChatTemplateKwargs goes to the model's chat template: enable_thinking=false for a request that
 	// must not think (api.CreateMessageRequest.NoThinking).
 	ChatTemplateKwargs map[string]bool `json:"chat_template_kwargs,omitempty"`
+	// ThinkingTokenBudget caps the thinking of a request that keeps it on (api.CreateMessageRequest.ThinkingBudget).
+	ThinkingTokenBudget int `json:"thinking_token_budget,omitempty"`
 }
 
 // oaiChunk is one decoded streamed chunk.
@@ -239,6 +241,8 @@ func (c *Client) buildRequest(req api.CreateMessageRequest) (*oaiRequest, error)
 	}
 	if req.NoThinking {
 		r.ChatTemplateKwargs = map[string]bool{"enable_thinking": false}
+	} else if req.ThinkingBudget > 0 {
+		r.ThinkingTokenBudget = req.ThinkingBudget
 	}
 	if countImageParts(msgs) > 0 {
 		// The message being sent carries an image: goinfer refuses tools beside one (its vision path
