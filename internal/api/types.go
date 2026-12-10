@@ -72,6 +72,12 @@ type CreateMessageRequest struct {
 	// finds its prompt cached. Sent as kronk's cache_read_only by the OpenAI-compatible
 	// provider; never in the Anthropic body, where it isn't a field.
 	CacheReadOnly bool `json:"-"`
+
+	// NoThinking asks a reasoning model to answer without thinking first: compaction's own requests,
+	// whose output is a bounded summary and whose thinking was most of their time (greatproject
+	// #1945). Sent as chat_template_kwargs.enable_thinking=false by the OpenAI-compatible provider;
+	// never in the Anthropic body.
+	NoThinking bool `json:"-"`
 }
 
 // StreamEventType names a streamed event.

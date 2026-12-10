@@ -54,6 +54,8 @@ func compactSessionRun(ctx context.Context, client api.APIClient, cfg *Config, s
 			Messages:  msgs,
 			Tools:     tools,
 			Stream:    true,
+			// The summary is bounded; thinking before it was most of a compaction's time.
+			NoThinking: true,
 		})
 	}
 
@@ -62,10 +64,11 @@ func compactSessionRun(ctx context.Context, client api.APIClient, cfg *Config, s
 		run.Path = "transcript"
 		transcript := buildTranscript(session.CompactionSummary, history, words)
 		summary, err = requestSummary(ctx, client, api.CreateMessageRequest{
-			Model:     cfg.Model,
-			MaxTokens: compactSummaryMaxTokens,
-			Messages:  []api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: DefuseReasonTags(transcript)}}}},
-			Stream:    true,
+			Model:      cfg.Model,
+			MaxTokens:  compactSummaryMaxTokens,
+			Messages:   []api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: DefuseReasonTags(transcript)}}}},
+			Stream:     true,
+			NoThinking: true,
 		})
 		if err != nil {
 			return "", run, err

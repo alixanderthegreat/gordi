@@ -86,8 +86,12 @@ func (loop *ConversationLoop) markTurnStart(before int) {
 
 // addLedgerNote keeps notes for mark's span; notes from before the last compaction, or for no span,
 // are dropped. A second note for the same turn replaces the first.
+//
+// Empty notes are kept too: the turn was asked about and answered whole, so it is covered, with
+// nothing of its own to merge. Without them one turn the model wrote no notes for left a gap, and a
+// gap sent every compaction down the slow path (greatproject #1945).
 func (s *Session) addLedgerNote(mark LedgerMark, notes string) {
-	if !mark.ok || strings.TrimSpace(notes) == "" || mark.Through <= mark.From {
+	if !mark.ok || mark.Through <= mark.From {
 		return
 	}
 	ledgerMu.Lock()
@@ -126,7 +130,9 @@ func (s *Session) ledgerCovering(start, cut int) (notes []string, ok bool) {
 		if e.From > pos {
 			return nil, false // a turn with no note
 		}
-		notes = append(notes, e.Notes)
+		if strings.TrimSpace(e.Notes) != "" {
+			notes = append(notes, e.Notes)
+		}
 		pos = e.Through
 		if pos >= cut {
 			return notes, true
@@ -175,26 +181,33 @@ func (s *Session) clearLedger() {
 }
 
 // ledgerAsk is added to the suggestion's ask when the ledger is on, before its last sentence.
-const ledgerAsk = "Last, on a line that says NOTES:, up to 6 short lines starting with \"- \" on what happened " +
-	"since the user's last message - files changed, commands run, decisions made, errors met, and what is " +
-	"left unfinished - copying paths, names and numbers exactly. They are kept for a later summary; leave " +
-	"the section out if nothing happened. "
+const ledgerAsk = "Last, on a line of its own that says NOTES:, up to 6 short lines starting with \"- \" on what " +
+	"happened since the user's last message - files changed, commands run, decisions made, errors met, and what is " +
+	"left unfinished - copying paths, names and numbers exactly. They are kept for a later summary. If nothing was " +
+	"done, write one line on what was asked or decided. "
 
 // ledgerMaxTokens is the suggestion's cap with notes asked for: room for six short lines more.
 const ledgerMaxTokens = suggestMaxTokens + 512
 
 // splitNotes cuts the reply at its NOTES: line: the suggestion before it, the notes after, each line
-// trimmed and bounded. No NOTES: line, no notes.
+// trimmed and bounded. The line may be dressed as a heading or in bold ("## Notes", "**NOTES:**") and
+// may carry the first note after its colon ("NOTES: - did x"). No NOTES: line, no notes.
 func splitNotes(text string) (rest, notes string) {
 	text = thinkRE.ReplaceAllString(text, "")
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
-		t := strings.TrimSpace(strings.Trim(line, "*_ "))
-		if !strings.EqualFold(t, "NOTES:") {
+		t := strings.TrimSpace(strings.Trim(strings.TrimSpace(line), "*_#> "))
+		head, after, colon := strings.Cut(t, ":")
+		head = strings.TrimSpace(strings.Trim(head, "*_ "))
+		if !strings.EqualFold(head, "NOTES") || (!colon && t != head) {
 			continue
 		}
+		body := lines[i+1:]
+		if first := strings.TrimSpace(strings.Trim(after, "*_ ")); first != "" {
+			body = append([]string{first}, body...)
+		}
 		var out []string
-		for _, l := range lines[i+1:] {
+		for _, l := range body {
 			l = strings.TrimSpace(l)
 			if l == "" {
 				continue

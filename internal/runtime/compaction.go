@@ -9,11 +9,11 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/api"
 )
 
-// compactSummaryMaxTokens leaves room for a reasoning model to think before it
-// writes the summary: thinking counts against the cap but never reaches it. At
-// 4096 a Qwen-class model's thinking ran the cap out on long sessions: two of a
-// day's compactions stopped at exactly 4096, so the summary was cut or never
-// written (greatproject #1913). The summary itself is at most 600 words.
+// compactSummaryMaxTokens bounds a compaction request: a summary of at most 600 words.
+// Compaction's requests ask for no thinking (api.CreateMessageRequest.NoThinking): a
+// Qwen-class model thought for 3,000-16,000 tokens before 600 words, ran out 8192 three
+// times in a day, and that was most of each compaction's 50-180 s (greatproject #1945).
+// The cap stays wide for a server that thinks anyway (#1913).
 const compactSummaryMaxTokens = 8192
 
 // compactInstructionPrefix opens the turn added to the end of the conversation
@@ -160,7 +160,8 @@ func foldSections(ctx context.Context, client api.APIClient, cfg *Config, sessio
 		MaxTokens: compactSummaryMaxTokens,
 		Messages: []api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: fmt.Sprintf(
 			foldInstruction+"\n\n---EARLIER SECTIONS---\n%s\n---END EARLIER SECTIONS---", words, DefuseReasonTags(oldest))}}}},
-		Stream: true,
+		Stream:     true,
+		NoThinking: true,
 	})
 	folded, _ = splitSummary(folded)
 	if err != nil || folded == "" {

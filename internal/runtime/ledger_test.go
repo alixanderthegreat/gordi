@@ -272,3 +272,133 @@ func TestLedgerNotesArriveDuringACompaction(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// TestCompactionAsksNoThinking: every request a compaction makes - the ledger merge, the summary from
+// the history, the transcript fallback, the fold - asks the model not to think first (greatproject #1945),
+// and a turn's own request never does.
+func TestCompactionAsksNoThinking(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		notes bool
+		reply func(api.CreateMessageRequest) (string, bool)
+		path  string
+	}{
+		{"ledger", true, mergeClient("merged\nFACTS:\n- f", false).reply, "ledger"},
+		{"summary", false, mergeClient("", false).reply, "summary"},
+		{"transcript", false, func(req api.CreateMessageRequest) (string, bool) {
+			if req.System != "" {
+				return "", false // the summary on top of the conversation comes back empty
+			}
+			return "from the transcript\nFACTS:\n- f", false
+		}, "transcript"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &scriptClient{reply: tc.reply}
+			loop := ledgerLoop(c)
+			for i := 1; i <= 6; i++ {
+				m := turn(loop, i)
+				if tc.notes {
+					loop.Session.addLedgerNote(m, fmt.Sprintf("- did step %d", i))
+				}
+			}
+			_, run, err := compactSessionRun(context.Background(), loop.Client, loop.Config, loop.Session, "sys", nil)
+			if err != nil || run.Path != tc.path {
+				t.Fatalf("path %q (miss %q), want %q: %v", run.Path, run.LedgerMiss, tc.path, err)
+			}
+			if len(c.requests) == 0 {
+				t.Fatal("VOID: no request was made")
+			}
+			for i, r := range c.requests {
+				if !r.NoThinking {
+					t.Errorf("request %d (%.40q) asks for thinking", i, lastText(r))
+				}
+			}
+		})
+	}
+	t.Run("fold", func(t *testing.T) {
+		c := &scriptClient{reply: func(api.CreateMessageRequest) (string, bool) { return "folded", false }}
+		cfg := &Config{Model: "m", MaxTokens: 1024, ContextWindow: 8192, CompactionThreshold: 0.75}
+		big := strings.Repeat("word ", summaryBudget(cfg, 8)*charsPerToken/5/3+1)
+		s := &Session{CompactionSections: []string{big, big, big, "newest"}}
+		foldSections(context.Background(), c, cfg, s)
+		if len(c.requests) != 1 || !c.requests[0].NoThinking {
+			t.Fatalf("fold: %d requests, NoThinking %v", len(c.requests), len(c.requests) == 1 && c.requests[0].NoThinking)
+		}
+	})
+	t.Run("suggestion", func(t *testing.T) {
+		c := &scriptClient{reply: func(api.CreateMessageRequest) (string, bool) { return "next\nNOTES:\n- x", false }}
+		loop := ledgerLoop(c)
+		m := turn(loop, 1)
+		if _, err := loop.SuggestNextWithNotes(context.Background(), loop.Session.Messages, m); err != nil {
+			t.Fatal(err)
+		}
+		if c.requests[0].NoThinking {
+			t.Error("the suggestion asks for no thinking: only compaction's own requests do")
+		}
+	})
+}
+
+// TestSplitNotesForms: the NOTES line is found however the model dresses it, and a line that merely
+// starts with the word is not taken for it.
+func TestSplitNotesForms(t *testing.T) {
+	for _, tc := range []struct{ in, rest, notes string }{
+		{"go on\n## Notes\n- a\n- b", "go on", "- a\n- b"},
+		{"go on\nNOTES: - did x\n- did y", "go on", "- did x\n- did y"},
+		{"go on\n**NOTES:** edited a.go", "go on", "- edited a.go"},
+		{"go on\n> notes:\n- a", "go on", "- a"},
+		{"Notes about the parser are in docs\nnext", "Notes about the parser are in docs\nnext", ""},
+	} {
+		rest, notes := splitNotes(tc.in)
+		if rest != tc.rest || notes != tc.notes {
+			t.Errorf("splitNotes(%q) = %q, %q; want %q, %q", tc.in, rest, notes, tc.rest, tc.notes)
+		}
+	}
+}
+
+// TestEmptyNotesCoverTheirTurn: a turn whose answer had no NOTES section is covered, so one quiet turn
+// no longer leaves a gap that sends the compaction down the slow path; the merge reads only the notes
+// with something in them, and when none have, the summary is written from the history.
+func TestEmptyNotesCoverTheirTurn(t *testing.T) {
+	c := mergeClient("merged\nFACTS:\n- f", false)
+	loop := ledgerLoop(c)
+	for i := 1; i <= 6; i++ {
+		notes := ""
+		if i%2 == 1 {
+			notes = fmt.Sprintf("- did step %d", i)
+		}
+		loop.Session.addLedgerNote(turn(loop, i), notes)
+	}
+	_, run, err := compactSessionRun(context.Background(), loop.Client, loop.Config, loop.Session, "sys", nil)
+	if err != nil || run.Path != "ledger" {
+		t.Fatalf("path %q (miss %q): %v", run.Path, run.LedgerMiss, err)
+	}
+	if ask := lastText(c.requests[0]); strings.Contains(ask, "\n\n\n") || !strings.Contains(ask, "- did step 3") {
+		t.Errorf("the merge's notes: %q", ask[strings.Index(ask, "---NOTES---"):])
+	}
+
+	c = mergeClient("merged", false)
+	loop = ledgerLoop(c)
+	for i := 1; i <= 6; i++ {
+		loop.Session.addLedgerNote(turn(loop, i), "")
+	}
+	_, run, err = compactSessionRun(context.Background(), loop.Client, loop.Config, loop.Session, "sys", nil)
+	if err != nil || run.Path != "summary" || run.LedgerMiss != "notes_empty" {
+		t.Fatalf("all notes empty: path %q miss %q: %v", run.Path, run.LedgerMiss, err)
+	}
+}
+
+// TestSuggestionWithoutNotesCoversTheTurn: a whole reply with no NOTES section still covers its turn;
+// one cut at the token limit does not.
+func TestSuggestionWithoutNotesCoversTheTurn(t *testing.T) {
+	for _, cut := range []bool{false, true} {
+		c := &scriptClient{reply: func(api.CreateMessageRequest) (string, bool) { return "next step", cut }}
+		loop := ledgerLoop(c)
+		m := turn(loop, 1)
+		if _, err := loop.SuggestNextWithNotes(context.Background(), loop.Session.Messages, m); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(loop.Session.CompactionLedger); cut && got != 0 || !cut && got != 1 {
+			t.Errorf("cut %v: %d notes kept", cut, got)
+		}
+	}
+}

@@ -52,3 +52,23 @@ func TestCacheReadOnlySent(t *testing.T) {
 		}
 	}
 }
+
+// TestNoThinkingSent: a request that must not think carries chat_template_kwargs.enable_thinking=false
+// (greatproject #1945); any other leaves chat_template_kwargs out, so the server's default applies.
+func TestNoThinkingSent(t *testing.T) {
+	c := &Client{Model: "m"}
+	msgs := []api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: "hi"}}}}
+	for _, off := range []bool{true, false} {
+		r, err := c.buildRequest(api.CreateMessageRequest{Messages: msgs, NoThinking: off})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(r)
+		var sent map[string]any
+		json.Unmarshal(b, &sent) //nolint:errcheck
+		kw, present := sent["chat_template_kwargs"].(map[string]any)
+		if off && (!present || kw["enable_thinking"] != false) || !off && sent["chat_template_kwargs"] != nil {
+			t.Errorf("NoThinking %v sent %s", off, b)
+		}
+	}
+}
