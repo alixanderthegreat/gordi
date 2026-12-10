@@ -91,6 +91,12 @@ func (loop *ConversationLoop) SuggestNextWithNotes(ctx context.Context, messages
 		var notes string
 		text, notes = splitNotes(text)
 		mark.session.addLedgerNote(mark, notes)
+		// Whether the turn got notes: the ledger only serves a compaction when every turn has them.
+		lines := 0
+		if notes != "" {
+			lines = strings.Count(notes, "\n") + 1
+		}
+		loop.Telemetry.Send("gordi_note", map[string]any{"session": loop.Session.ID, "lines": lines, "messages": mark.Through - mark.From})
 	}
 	return splitSuggestion(text), nil
 }

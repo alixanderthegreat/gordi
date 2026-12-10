@@ -14,7 +14,7 @@ import (
 type compactRun struct {
 	Path                         string // "ledger", "summary" (from the history, as before), or "transcript" (the fallback)
 	LedgerNotes                  int    // notes merged, on the ledger path
-	LedgerMiss                   string // why the ledger wasn't used: off, gap, merge_failed, merge_cut, merge_empty
+	LedgerMiss                   string // why the ledger wasn't used: off, gap, notes_empty, merge_failed, merge_cut, merge_empty
 	Requests                     int    // model requests, the fold included
 	OutputTokens, ThinkingTokens int
 	Cut                          int // messages summarized away
@@ -70,17 +70,21 @@ func (c *meteredClient) StreamResponse(ctx context.Context, req api.CreateMessag
 
 // mergeLedger asks for the summary from the ledger's notes, when they cover every message up to cut;
 // "" when they don't or the merge failed, with the reason in run. It asks at the end of the
-// conversation, as the summary does, so the server's cache serves the history: thinking stays on, as
-// turning it off would change the request and miss that cache. What bounds it is the cap
-// (ledgerMergeMaxTokens) and the ask, which hands it the summary's material instead of the history.
+// conversation, as the summary does, so the server's cache serves the history. It asks for no thinking
+// (greatproject #1945): in Qwen4's encoder the switch renders the history the same and only pre-fills
+// an empty think block after the generation prompt, so the cached prefix still matches.
 func mergeLedger(ctx context.Context, client api.APIClient, cfg *Config, session *Session, system string, tools []api.Tool, words, cut int, run *compactRun) string {
 	start := 0
 	for start < len(session.Messages) && isContinuation(session.Messages[start]) {
 		start++
 	}
 	notes, ok := session.ledgerCovering(start, cut)
-	if !ok {
+	switch {
+	case !ok:
 		run.LedgerMiss = "gap"
+		return ""
+	case len(notes) == 0:
+		run.LedgerMiss = "notes_empty" // every turn covered, none with anything to merge
 		return ""
 	}
 	msgs := make([]api.Message, 0, len(session.Messages)+1)
@@ -93,6 +97,8 @@ func mergeLedger(ctx context.Context, client api.APIClient, cfg *Config, session
 		Messages:  msgs,
 		Tools:     tools,
 		Stream:    true,
+		// The merge writes a bounded summary from notes; thinking first was most of its cost.
+		NoThinking: true,
 	})
 	if err != nil {
 		run.LedgerMiss = "merge_failed"

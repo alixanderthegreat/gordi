@@ -158,6 +158,9 @@ type oaiRequest struct {
 	MaxTokens     int              `json:"max_tokens,omitempty"`
 	Seed          uint32           `json:"seed"`
 	CacheReadOnly bool             `json:"cache_read_only,omitempty"` // kronk: use the cache without changing it
+	// ChatTemplateKwargs goes to the model's chat template: enable_thinking=false for a request that
+	// must not think (api.CreateMessageRequest.NoThinking).
+	ChatTemplateKwargs map[string]bool `json:"chat_template_kwargs,omitempty"`
 }
 
 // oaiChunk is one decoded streamed chunk.
@@ -233,6 +236,9 @@ func (c *Client) buildRequest(req api.CreateMessageRequest) (*oaiRequest, error)
 		CacheReadOnly: req.CacheReadOnly,
 		// A fresh seed each time, so a retry draws anew (kronk otherwise keeps one per conversation).
 		Seed: rand.Uint32(),
+	}
+	if req.NoThinking {
+		r.ChatTemplateKwargs = map[string]bool{"enable_thinking": false}
 	}
 	if countImageParts(msgs) > 0 {
 		// The message being sent carries an image: goinfer refuses tools beside one (its vision path
