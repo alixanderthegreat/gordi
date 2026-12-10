@@ -16,6 +16,11 @@ import (
 // The cap stays wide for a server that thinks anyway (#1913).
 const compactSummaryMaxTokens = 8192
 
+// compactThinkingBudget is the thinking the summary and the ledger merge may do: those requests share the
+// conversation's prefix, so it keeps thinking on (the cache matches) and the server closes the block
+// after this many tokens (~3 s at the local model's decode rate).
+const compactThinkingBudget = 256
+
 // compactInstructionPrefix opens the turn added to the end of the conversation
 // to ask for its summary; compactInstruction completes it.
 const compactInstructionPrefix = "[System: This conversation is about to be compacted to stay within context limits. "

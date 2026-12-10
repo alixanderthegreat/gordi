@@ -97,8 +97,9 @@ func mergeLedger(ctx context.Context, client api.APIClient, cfg *Config, session
 		Messages:  msgs,
 		Tools:     tools,
 		Stream:    true,
-		// The merge writes a bounded summary from notes; thinking first was most of its cost.
-		NoThinking: true,
+		// The merge writes a bounded summary from notes; thinking first was most of its cost. It rides on the
+		// conversation, so thinking stays on under a budget and the cache still matches (compactThinkingBudget).
+		ThinkingBudget: compactThinkingBudget,
 	})
 	if err != nil {
 		run.LedgerMiss = "merge_failed"

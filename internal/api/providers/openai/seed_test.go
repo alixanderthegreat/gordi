@@ -53,6 +53,33 @@ func TestCacheReadOnlySent(t *testing.T) {
 	}
 }
 
+// TestThinkingBudgetSent: a request with a thinking budget sends thinking_token_budget and leaves the
+// template's thinking switch alone, so the prompt renders as the conversation's did; NoThinking wins over it.
+func TestThinkingBudgetSent(t *testing.T) {
+	c := &Client{Model: "m"}
+	msgs := []api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: "hi"}}}}
+	for _, tc := range []struct {
+		req      api.CreateMessageRequest
+		budget   any
+		kwargsIn bool
+	}{
+		{api.CreateMessageRequest{Messages: msgs, ThinkingBudget: 256}, float64(256), false},
+		{api.CreateMessageRequest{Messages: msgs}, nil, false},
+		{api.CreateMessageRequest{Messages: msgs, ThinkingBudget: 256, NoThinking: true}, nil, true},
+	} {
+		r, err := c.buildRequest(tc.req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(r)
+		var sent map[string]any
+		json.Unmarshal(b, &sent) //nolint:errcheck
+		if sent["thinking_token_budget"] != tc.budget || (sent["chat_template_kwargs"] != nil) != tc.kwargsIn {
+			t.Errorf("budget %d, NoThinking %v: sent %s", tc.req.ThinkingBudget, tc.req.NoThinking, b)
+		}
+	}
+}
+
 // TestNoThinkingSent: a request that must not think carries chat_template_kwargs.enable_thinking=false
 // (greatproject #1945); any other leaves chat_template_kwargs out, so the server's default applies.
 func TestNoThinkingSent(t *testing.T) {

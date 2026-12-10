@@ -54,8 +54,10 @@ func compactSessionRun(ctx context.Context, client api.APIClient, cfg *Config, s
 			Messages:  msgs,
 			Tools:     tools,
 			Stream:    true,
-			// The summary is bounded; thinking before it was most of a compaction's time.
-			NoThinking: true,
+			// The summary is bounded; thinking before it was most of a compaction's time. Thinking stays on
+			// with a budget rather than off: off changes the prompt's first line on Qwen4, and the request
+			// then reads the whole conversation again instead of reusing it (36K tokens, 30 s).
+			ThinkingBudget: compactThinkingBudget,
 		})
 	}
 

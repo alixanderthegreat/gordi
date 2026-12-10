@@ -78,6 +78,13 @@ type CreateMessageRequest struct {
 	// #1945). Sent as chat_template_kwargs.enable_thinking=false by the OpenAI-compatible provider;
 	// never in the Anthropic body.
 	NoThinking bool `json:"-"`
+
+	// ThinkingBudget, when positive, lets a reasoning model think at most this many tokens before the
+	// server closes the block: what a request that must stay on the conversation's cache asks instead
+	// of NoThinking, since turning thinking off changes the prompt's first line on Qwen4 and nothing
+	// after it matches (greatproject #1945). Sent as thinking_token_budget by the OpenAI-compatible
+	// provider; never in the Anthropic body.
+	ThinkingBudget int `json:"-"`
 }
 
 // StreamEventType names a streamed event.
