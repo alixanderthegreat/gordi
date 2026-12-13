@@ -18,6 +18,9 @@ type rerankLibrary struct {
 	passages []string
 	limits   map[string]any
 	status   int
+	notes    []ShelfHit
+	noNotes  bool
+	more     []ShelfHit // books after the fixed two
 	score    func(passage string) float64
 }
 
@@ -50,11 +53,19 @@ func (l *rerankLibrary) server(t *testing.T) *httptest.Server {
 			})
 		case r.URL.Path == "/search" && body["in"] == "docs":
 			json.NewEncoder(w).Encode([]CodeHit{{BookID: "a/README.md", Line: 3, Name: "Drafts", Text: "how a draft is held", Score: .5}})
-		case r.URL.Path == "/search" && body["in"] == "all":
-			json.NewEncoder(w).Encode([]ShelfHit{
+		case r.URL.Path == "/search" && body["in"] == "books":
+			l.limits["books"] = body["limit"]
+			json.NewEncoder(w).Encode(append([]ShelfHit{
 				{BookID: "a-book", Index: 4, Text: "short", Score: .5, Kind: "book", Match: "meaning"},
 				{BookID: "b-book", Index: 5, Text: "nothing to do with it", Score: .9, Kind: "book", Match: "exact"},
-			})
+			}, l.more...))
+		case r.URL.Path == "/search" && body["in"] == "notes":
+			l.limits["notes"] = body["limit"]
+			if l.noNotes {
+				http.Error(w, "down", http.StatusBadGateway)
+				return
+			}
+			json.NewEncoder(w).Encode(l.notes)
 		case r.URL.Path == "/sessions/search":
 			l.limits["sessions"] = body["limit"]
 			json.NewEncoder(w).Encode([]SessionHit{{Session: "s", Index: 1, Who: "operator", Text: "where is the draft held?"}})
@@ -122,6 +133,37 @@ func TestSearch_rerankBest(t *testing.T) {
 	}
 }
 
+// TestSearch_readsAPassageToItsEnd: a book's passage whose point comes late, far down the library's
+// order, is found, and the point is on the card.
+func TestSearch_readsAPassageToItsEnd(t *testing.T) {
+	lib := &rerankLibrary{score: relevantIfDraft, notes: []ShelfHit{{BookID: "a-note", Text: "a note on the draft", Kind: "note"}}}
+	for i := range 10 {
+		lib.more = append(lib.more, ShelfHit{BookID: "dull-book", Index: i, Text: "beside the point", Kind: "book"})
+	}
+	lib.more = append(lib.more, ShelfHit{BookID: "late-book", Index: 7, Text: strings.Repeat("slowly, ", 100) + "the draft is held", Kind: "book"})
+	res := recaller(lib.server(t).URL).Search(context.Background(), "where is the draft held")
+	if lib.limits["books"] != float64(bookAsk) || lib.limits["notes"] != float64(noteAsk) {
+		t.Errorf("asked for %v books and %v notes, want %d and %d", lib.limits["books"], lib.limits["notes"], bookAsk, noteAsk)
+	}
+	if res.Err != nil || res.ShelfHits != 2 || !strings.Contains(res.Text, "- note a-note\n") || !strings.Contains(res.Text, "slowly, the draft is held") {
+		t.Errorf("err %v, shelf %d\n%s", res.Err, res.ShelfHits, res.Text)
+	}
+}
+
+// TestSearch_booksWithoutNotes: notes that fail don't take the books with them, and the error is told.
+func TestSearch_booksWithoutNotes(t *testing.T) {
+	lib := &rerankLibrary{score: func(p string) float64 {
+		if strings.HasPrefix(p, "a-book") {
+			return 0.9
+		}
+		return 0
+	}, noNotes: true}
+	res := recaller(lib.server(t).URL).Search(context.Background(), "where is the draft held")
+	if res.Err == nil || res.ShelfHits != 1 || !strings.Contains(res.Text, "a-book #4") {
+		t.Errorf("err %v, shelf %d\n%s", res.Err, res.ShelfHits, res.Text)
+	}
+}
+
 // TestSearch_rerankerDown: a reranker that fails leaves the score rules in charge, and the search
 // still answers, with no error for it.
 func TestSearch_rerankerDown(t *testing.T) {
@@ -181,11 +223,11 @@ func TestSearch_rerankTimeout(t *testing.T) {
 
 func TestClip(t *testing.T) {
 	s := strings.Repeat("é", rerankChars) // two bytes a rune
-	c := clip(s)
+	c := clip(s, rerankChars)
 	if len(c) > rerankChars || !strings.HasPrefix(s, c) || strings.ToValidUTF8(c, "?") != c {
 		t.Errorf("clip: %d bytes", len(c))
 	}
-	if clip("  short ") != "short" {
+	if clip("  short ", rerankChars) != "short" {
 		t.Error("clip trims")
 	}
 }

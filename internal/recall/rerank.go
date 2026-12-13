@@ -14,16 +14,16 @@ import (
 func (r *Recaller) rerank(ctx context.Context, q string, code []CodeHit, sessions []SessionHit, docs []CodeHit, books []ShelfHit) ([]CodeHit, []SessionHit, []CodeHit, []ShelfHit, bool) {
 	var passages []string
 	for _, h := range code {
-		passages = append(passages, clip(h.BookID+" "+h.Name+"\n"+h.Text))
+		passages = append(passages, clip(h.BookID+" "+h.Name+"\n"+h.Text, rerankChars))
 	}
 	for _, h := range sessions {
-		passages = append(passages, clip(h.Text))
+		passages = append(passages, clip(h.Text, rerankChars))
 	}
 	for _, h := range docs {
-		passages = append(passages, clip(h.BookID+" "+h.Name+"\n"+h.Text))
+		passages = append(passages, clip(h.BookID+" "+h.Name+"\n"+h.Text, rerankChars))
 	}
 	for _, h := range books {
-		passages = append(passages, clip(h.BookID+"\n"+h.Text))
+		passages = append(passages, clip(h.BookID+"\n"+h.Text, shelfRerankChars))
 	}
 	if len(passages) == 0 {
 		return code, sessions, docs, books, true
@@ -78,13 +78,13 @@ func (r *Recaller) rerank(ctx context.Context, q string, code []CodeHit, session
 	return kc, ks, kd, kb, true
 }
 
-// clip is s cut to rerankChars, on a rune boundary.
-func clip(s string) string {
+// clip is s cut to n bytes, on a rune boundary.
+func clip(s string, n int) string {
 	s = strings.TrimSpace(s)
-	if len(s) <= rerankChars {
+	if len(s) <= n {
 		return s
 	}
-	cut := rerankChars
+	cut := n
 	for cut > 0 && !utf8RuneStart(s[cut]) {
 		cut--
 	}
