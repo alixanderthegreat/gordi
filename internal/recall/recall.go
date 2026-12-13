@@ -32,7 +32,7 @@ const (
 	DefaultBudgetChars = 2800
 	DefaultShelfHits   = 3    // books and notes, in a search from the search box
 	DefaultDocHits     = 3    // sections of the repos' docs, in a search from the search box
-	DefaultSearchChars = 5600 // a search asked for is read whole, so it gets more room than a card
+	DefaultSearchChars = 7600 // a search asked for is read whole, so it gets more room than a card
 	// DefaultRerankFloor: on the recall set a 0.7 floor took precision from 2% to 5% and tokens from 716
 	// to 240 for 3 points of recall; lower floors (0.5, 0.3) won no recall back (#1633).
 	DefaultRerankFloor = 0.7
@@ -44,7 +44,18 @@ const (
 	// rerankAsk is how many candidates of each kind a reranked search asks for per one shown.
 	rerankAsk = 2
 	// rerankChars is how much of a candidate the reranker reads: enough to judge it, short enough to be quick.
-	rerankChars         = 400
+	rerankChars = 400
+	// A search asks for this many passages of books and this many notes. The best passage for an idea
+	// is often far down the library's order (6th to 32nd for one search), and 40 took twice as long as
+	// 20 to rerank for one more hit over six searches.
+	bookAsk = 20
+	noteAsk = 6
+	// shelfRerankChars is how much of a book's passage or a note the reranker reads: all of nearly every
+	// passage, since it's cut from a long text and its point may come anywhere. It's the library's limit.
+	shelfRerankChars = 1500
+	// shelfHitChars is how much of one goes on a card, for the same reason.
+	shelfHitChars = 1000
+
 	maxQueryChars       = 600
 	clientName          = "gordi-recall"
 	errorBodyLimitBytes = 512
@@ -269,11 +280,14 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 		wg       sync.WaitGroup
 		code     []CodeHit
 		sessions []SessionHit
-		books    []ShelfHit
+		books    []ShelfHit // and notes
+		passages []ShelfHit
+		notes    []ShelfHit
 		docs     []CodeHit
 		codeErr  error
 		sessErr  error
-		shelfErr error
+		bookErr  error
+		noteErr  error
 	)
 	if shelf > 0 && r.DocHits > 0 { // a search asked for: the docs too
 		wg.Add(1)
@@ -291,10 +305,14 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 		}()
 	}
 	if shelf > 0 {
-		wg.Add(1)
+		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			shelfErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "all", "limit": shelf * sessionAsk}, &books)
+			bookErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "books", "limit": bookAsk}, &passages)
+		}()
+		go func() {
+			defer wg.Done()
+			noteErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "notes", "limit": noteAsk}, &notes)
 		}()
 	}
 	if r.CodeHits > 0 {
@@ -332,10 +350,25 @@ func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading strin
 			res.Err = sessErr
 		}
 	}
-	if shelfErr != nil {
-		books = nil
+	if bookErr != nil {
+		passages = nil
 		if res.Err == nil {
-			res.Err = shelfErr
+			res.Err = bookErr
+		}
+	}
+	if noteErr != nil {
+		notes = nil
+		if res.Err == nil {
+			res.Err = noteErr
+		}
+	}
+	// In turn, a note first: the score rules keep the first few that pass, so neither crowds out the other.
+	for i := 0; i < max(len(notes), len(passages)); i++ {
+		if i < len(notes) {
+			books = append(books, notes[i])
+		}
+		if i < len(passages) {
+			books = append(books, passages[i])
 		}
 	}
 	reranked := false
@@ -404,7 +437,7 @@ func (r *Recaller) post(ctx context.Context, path string, body any, into any) er
 }
 
 // render lays out the hits inside the budget: code first, then what was said (each message once),
-// each hit's text cut to HitChars on one line. A hit that would overrun the budget is left out, with everything after
+// each hit's text cut to HitChars on one line (books and notes: shelfHitChars). A hit that would overrun the budget is left out, with everything after
 // it. It returns the hits that made it in, and how many of each kind (code, sessions, books and
 // notes).
 func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions []SessionHit, docs []CodeHit, books []ShelfHit) (string, []Hit, [4]int, View) {
@@ -477,7 +510,7 @@ func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions [
 		if h.Kind == "note" {
 			where = "note " + h.BookID
 		}
-		if !add(head, fmt.Sprintf("- %s\n  %s\n", where, r.clip(h.Text))) {
+		if !add(head, fmt.Sprintf("- %s\n  %s\n", where, clipLine(h.Text, max(r.HitChars, shelfHitChars)))) {
 			break
 		}
 		head = ""
@@ -492,13 +525,16 @@ func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions [
 }
 
 // clip puts text on one line, collapsing whitespace, and cuts it to HitChars with an ellipsis.
-func (r *Recaller) clip(text string) string {
+func (r *Recaller) clip(text string) string { return clipLine(text, r.HitChars) }
+
+// clipLine is clip to n characters.
+func clipLine(text string, n int) string {
 	s := strings.Join(strings.Fields(text), " ")
-	if utf8.RuneCountInString(s) <= r.HitChars {
+	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
 	runes := []rune(s)
-	return strings.TrimSpace(string(runes[:r.HitChars])) + "…"
+	return strings.TrimSpace(string(runes[:n])) + "…"
 }
 
 // NoteSummary is one note as the library lists it (GET /notes): a stub is a note other notes link

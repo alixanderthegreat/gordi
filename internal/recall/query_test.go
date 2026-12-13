@@ -136,11 +136,12 @@ func TestSearch_takesTheQueryAsTypedAndTheShelf(t *testing.T) {
 				{BookID: "obs/docs/direction.md", Line: 3, Name: "Picked lines", Text: "serving, training platform", Score: .74, Match: "both"},
 				{BookID: "obs/README.md", Line: 9, Name: "Unrelated", Text: "x", Score: .6, Match: "words"},
 			})
-		case r.URL.Path == "/search" && body["in"] == "all":
+		case r.URL.Path == "/search" && body["in"] == "notes":
+			_ = json.NewEncoder(w).Encode([]ShelfHit{{BookID: "a-note", Text: "a note's words", Score: .6, Kind: "note", Match: "exact"}})
+		case r.URL.Path == "/search" && body["in"] == "books":
 			shelfBody = body
 			_ = json.NewEncoder(w).Encode([]ShelfHit{
 				{BookID: "some-author_a-book", Index: 46, Text: "System 1 and System 2", Score: .7, Kind: "book", Match: "exact"},
-				{BookID: "a-note", Text: "a note's words", Score: .6, Kind: "note", Match: "exact"},
 			})
 		case r.URL.Path == "/search":
 			_ = json.NewEncoder(w).Encode(someCode[:1])
@@ -150,21 +151,21 @@ func TestSearch_takesTheQueryAsTypedAndTheShelf(t *testing.T) {
 	}))
 	defer srv.Close()
 	res := recaller(srv.URL).Search(context.Background(), "  merged  ") // an acknowledgement, but asked for
-	if shelfBody == nil || shelfBody["query"] != "merged" || shelfBody["limit"] != float64(DefaultShelfHits*sessionAsk) {
+	if shelfBody == nil || shelfBody["query"] != "merged" || shelfBody["limit"] != float64(bookAsk) {
 		t.Fatalf("shelf request %v", shelfBody)
 	}
 	if res.DocHits != 1 || !strings.Contains(res.Text, "## From the docs\n\n- obs/docs/direction.md:3 Picked lines\n  serving, training platform") {
 		t.Errorf("docs: %d hits\n%s", res.DocHits, res.Text)
 	}
 	if res.ShelfHits != 2 || res.CodeHits != 1 || !strings.HasPrefix(res.Text, "# Search\n\nThe library's hits for the search \"merged\".") ||
-		!strings.Contains(res.Text, "## From the books and notes\n\n- some-author_a-book #46\n  System 1 and System 2\n- note a-note\n  a note's words") {
+		!strings.Contains(res.Text, "## From the books and notes\n\n- note a-note\n  a note's words\n- some-author_a-book #46\n  System 1 and System 2") {
 		t.Errorf("card %+v\n%s", res, res.Text)
 	}
 	ids := []string{}
 	for _, h := range res.Hits {
 		ids = append(ids, h.ID)
 	}
-	if strings.Join(ids, " ") != "code:gordi/internal/runtime/compactbase.go:60 doc:obs/docs/direction.md:3 book:some-author_a-book#46 note:a-note" {
+	if strings.Join(ids, " ") != "code:gordi/internal/runtime/compactbase.go:60 doc:obs/docs/direction.md:3 note:a-note book:some-author_a-book#46" {
 		t.Errorf("hits %v", ids)
 	}
 	if r := recaller(srv.URL).Search(context.Background(), "   "); r.Text != "" || r.Query != "" {
@@ -190,9 +191,12 @@ func TestSearch_shelfKeepsWordsAndStrongPassages(t *testing.T) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		switch {
-		case r.URL.Path == "/search" && body["in"] == "all":
+		case r.URL.Path == "/search" && body["in"] == "notes":
 			_ = json.NewEncoder(w).Encode([]ShelfHit{
 				{BookID: "a-note", Text: "An unrelated note, at length. " + long, Score: .656, Kind: "note", Match: "meaning"},
+			})
+		case r.URL.Path == "/search" && body["in"] == "books":
+			_ = json.NewEncoder(w).Encode([]ShelfHit{
 				{BookID: "a-book", Index: 425, Text: "background.", Score: .756, Kind: "book", Match: "meaning"},
 				{BookID: "another-book", Index: 1, Text: "cover", Score: .752, Kind: "book", Match: "meaning"},
 				{BookID: "ops", Index: 7, Text: "how a rollback works", Score: .5, Kind: "book", Match: "exact"},
