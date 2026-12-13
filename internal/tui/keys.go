@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 
+	keys "github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -164,6 +165,10 @@ func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case msg.Type == tea.KeyPgUp, msg.Type == tea.KeyPgDown:
 		m.viewport, cmd = m.viewport.Update(msg)
 		return m, cmd
+	case keys.Matches(msg, m.textarea.KeyMap.WordBackward) && !m.wordBeforeCursor():
+		// The textarea (bubbles v1.0.1 and before) looks for that word forever, and the screen freezes.
+		m.textarea.CursorStart()
+		return m, nil
 	}
 
 	// Typing: keep a recalled entry's draft, and type an unsteady emoji as its shortcode.
@@ -180,4 +185,16 @@ func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.refreshComplete()
 	}
 	return m, cmd
+}
+
+// wordBeforeCursor says whether anything but spaces and newlines comes before the input's cursor.
+func (m Model) wordBeforeCursor() bool {
+	lines := strings.Split(m.textarea.Value(), "\n")
+	row, li := m.textarea.Line(), m.textarea.LineInfo()
+	if row >= len(lines) {
+		return false
+	}
+	line := []rune(lines[row])
+	before := string(line[:min(li.StartColumn+li.ColumnOffset, len(line))])
+	return strings.TrimSpace(strings.Join(lines[:row], "")+before) != ""
 }
