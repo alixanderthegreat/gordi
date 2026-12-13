@@ -244,11 +244,6 @@ func (c *Client) buildRequest(req api.CreateMessageRequest) (*oaiRequest, error)
 	} else if req.ThinkingBudget > 0 {
 		r.ThinkingTokenBudget = req.ThinkingBudget
 	}
-	if countImageParts(msgs) > 0 {
-		// The message being sent carries an image: goinfer refuses tools beside one (its vision path
-		// can't render or parse them), so this one turn goes without; the next has them again.
-		return r, nil
-	}
 	for _, t := range req.Tools {
 		props := t.InputSchema.Properties
 		if props == nil {

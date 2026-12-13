@@ -48,9 +48,9 @@ func countImageParts(msgs []oaiMessage) int {
 const olderImageNote = "[an image sent earlier in this conversation; it isn't sent again]"
 
 // onlyTheNewestImages is msgs with the images in every message but the last replaced by
-// olderImageNote. goinfer's vision path takes one message's images and no tools, and it keeps
-// the newest message that has an image, however old: sent whole, one image would put every
-// later request on that path, and each would be refused for carrying tools.
+// olderImageNote. goinfer keeps the newest message that has an image, however old, and a request
+// with one resumes no later than the text before it: sent whole, one image would have every later
+// request read again all that came after it.
 func onlyTheNewestImages(msgs []oaiMessage) []oaiMessage {
 	if len(msgs) < 2 {
 		return msgs

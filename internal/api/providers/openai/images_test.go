@@ -151,26 +151,26 @@ func TestWithoutImagesKeepsTheText(t *testing.T) {
 // aTool is any tool, for requests that offer one.
 var aTool = api.Tool{Name: "read_file", Description: "read a file", InputSchema: api.InputSchema{Type: "object"}}
 
-// TestAnImageTurnGoesWithoutTools: goinfer refuses tools beside an image (400, "send images or
-// tools, not both"), so the turn that sends one goes without them, its image intact.
-func TestAnImageTurnGoesWithoutTools(t *testing.T) {
+// TestAnImageTurnKeepsItsTools: the tools are the start of the prompt, so a request without them
+// shares nothing with the conversation before it, and the model can't act on what it sees.
+func TestAnImageTurnKeepsItsTools(t *testing.T) {
 	req := imageRequest
 	req.Tools = []api.Tool{aTool}
 	r, err := (&Client{Model: "m"}).buildRequest(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Tools) != 0 {
-		t.Errorf("tools = %v, want none beside the image", r.Tools)
+	if len(r.Tools) != 1 {
+		t.Errorf("tools = %d, want the one offered, beside the image", len(r.Tools))
 	}
 	if countImageParts(r.Messages) != 1 {
 		t.Errorf("images = %d, want the one being sent", countImageParts(r.Messages))
 	}
 }
 
-// TestAnOlderImageGoesAsANote: after an image turn, the conversation goes on with tools. goinfer
-// keeps the newest message that has an image however old, so an image sent again with every later
-// request would put each on its vision path, and each would be refused for its tools.
+// TestAnOlderImageGoesAsANote: an image goes with its own request only. goinfer resumes a request
+// that has one no later than the text before it, so an image sent again with every later request
+// would have each read again all that came after it.
 func TestAnOlderImageGoesAsANote(t *testing.T) {
 	req := api.CreateMessageRequest{Tools: []api.Tool{aTool}, Messages: []api.Message{
 		imageRequest.Messages[0],
@@ -189,6 +189,6 @@ func TestAnOlderImageGoesAsANote(t *testing.T) {
 		t.Errorf("request = %s, want the older message's text and the note", b)
 	}
 	if len(r.Tools) != 1 {
-		t.Errorf("tools = %d, want the tool offered again", len(r.Tools))
+		t.Errorf("tools = %d, want the tool offered", len(r.Tools))
 	}
 }
