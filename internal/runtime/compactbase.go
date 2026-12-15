@@ -17,6 +17,8 @@ const (
 	// DefaultCompactionKeepRecent is how many messages a compaction keeps word
 	// for word.
 	DefaultCompactionKeepRecent = 10
+	// compactAtMax is the most of the input budget compact_at may use.
+	compactAtMax = 0.9
 )
 
 // charsPerToken is the rough ratio behind every token estimate.
@@ -59,11 +61,16 @@ func EstimateTokens(messages []api.Message) int {
 }
 
 // compactionThreshold is the input size, in tokens, at which compaction
-// starts: a fraction of what the window leaves after the reply's allowance.
+// starts: compact_at when it's set, else a fraction of what the window leaves
+// after the reply's allowance. compact_at stops at compactAtMax of that room,
+// so the next tool result still fits.
 func compactionThreshold(cfg *Config) int {
 	budget := cfg.ContextWindow - cfg.MaxTokens
 	if budget <= 0 {
 		budget = cfg.ContextWindow
+	}
+	if cfg.CompactAt > 0 {
+		return min(cfg.CompactAt, int(float64(budget)*compactAtMax))
 	}
 	return int(float64(budget) * cfg.CompactionThreshold)
 }
