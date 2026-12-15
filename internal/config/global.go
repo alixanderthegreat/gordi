@@ -35,6 +35,9 @@ type GlobalConfig struct {
 	// models with a small window (e.g. 35000) where the built-in default is
 	// far too large to protect against overflowing the model's real limit.
 	ContextWindow int `json:"context_window"`
+	// CompactAt is the input size, in tokens, at which compaction starts. 0 means three quarters of
+	// what the window leaves after max_tokens.
+	CompactAt int `json:"compact_at"`
 	// Theme picks the TUI color scheme: "dark", "light", or "auto" (detect the
 	// terminal's background). Empty means auto - so Gordi matches the terminal
 	// instead of always starting dark.

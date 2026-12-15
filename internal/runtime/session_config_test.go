@@ -169,10 +169,10 @@ func TestLoadConfig(t *testing.T) {
 
 	p := filepath.Join(home, ".config", "gordi", "config.json")
 	os.MkdirAll(filepath.Dir(p), 0o700)
-	os.WriteFile(p, []byte(`{"model":"test-model","api_key":"g","base_url":"http://gw/v1","max_tokens":100,"context_window":65536,
+	os.WriteFile(p, []byte(`{"model":"test-model","api_key":"g","base_url":"http://gw/v1","max_tokens":100,"context_window":65536,"compact_at":40000,
 	"voice_mode":"auto","stt_model":"w","speech_voice":"M5","suggest_next":true,"compress_output":true,"theme":"light"}`), 0o600)
 	cfg = LoadConfig()
-	if cfg.Model != "test-model" || cfg.APIKey != "g" || cfg.BaseURL != "http://gw/v1" || cfg.MaxTokens != 100 || cfg.ContextWindow != 65536 ||
+	if cfg.Model != "test-model" || cfg.APIKey != "g" || cfg.BaseURL != "http://gw/v1" || cfg.MaxTokens != 100 || cfg.ContextWindow != 65536 || cfg.CompactAt != 40000 ||
 		cfg.VoiceMode != "auto" || cfg.STTModel != "w" || cfg.SpeechVoice != "M5" || !cfg.SuggestNext || !cfg.CompressOutput || cfg.Theme != "light" || cfg.ProviderName != "openai" {
 		t.Errorf("global %+v", cfg)
 	}

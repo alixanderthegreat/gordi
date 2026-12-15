@@ -142,3 +142,19 @@ func TestContinuationAndToolResults(t *testing.T) {
 		t.Error("isToolResults")
 	}
 }
+
+// compact_at sets where compaction starts, short of the room a tool result needs.
+func TestCompactAt(t *testing.T) {
+	for _, c := range []struct{ window, reply, at, want int }{
+		{131072, 16384, 0, 86016},       // unset: three quarters of what the reply leaves
+		{131072, 16384, 100000, 100000}, // as asked
+		{131072, 16384, 60000, 60000},   // lower than the default too
+		{131072, 16384, 130000, 103219}, // past the room there is: 90% of it
+		{32768, 8192, 100000, 22118},    // a smaller model under the same config
+	} {
+		cfg := &Config{ContextWindow: c.window, MaxTokens: c.reply, CompactAt: c.at, CompactionThreshold: DefaultCompactionThreshold}
+		if got := compactionThreshold(cfg); got != c.want {
+			t.Errorf("compact_at %d in a %d window: %d, want %d", c.at, c.window, got, c.want)
+		}
+	}
+}

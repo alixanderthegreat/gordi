@@ -58,6 +58,7 @@ For a hosted API, set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or run `gordi` an
 | `base_url`, `api_key`, `provider`, `model` | the endpoint and the model |
 | `max_tokens` | the most a single reply may write |
 | `context_window` | the model's whole context, in tokens |
+| `compact_at` | the size, in tokens, at which the history is summarized; unset, 75% of `context_window` less `max_tokens`; never over 90% of it |
 | `permission_mode` | where a session starts: `default`, `accept-edits`, `bypass` or `plan` |
 | `theme` | `dark`, `light` or `auto` |
 | `voice_mode` | `auto`, `on` or `off`; unset means no voice on this machine |

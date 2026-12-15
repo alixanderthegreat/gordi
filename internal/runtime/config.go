@@ -46,6 +46,7 @@ type Config struct {
 
 	CompactionEnabled    bool
 	CompactionThreshold  float64
+	CompactAt            int // the input size that starts a compaction, in tokens; 0: CompactionThreshold's share
 	CompactionKeepRecent int
 
 	PermissionMode string
@@ -98,6 +99,7 @@ func LoadConfig() *Config {
 		if g.ContextWindow != 0 {
 			cfg.ContextWindow = g.ContextWindow
 		}
+		cfg.CompactAt = g.CompactAt
 		cfg.VoiceMode = g.VoiceMode
 		cfg.STTModel = g.STTModel
 		cfg.SpeechModel = g.SpeechModel
