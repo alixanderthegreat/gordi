@@ -121,7 +121,7 @@ func TestViews(t *testing.T) {
 		t.Skip("panel always shown at this size")
 	}
 	v := plain(m.View())
-	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=chat  ?=search  +=tell  .=write  !=shell  /=command  Alt+Enter=newline", "Session: ", "> "} {
+	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=chat  ?=search  +=tell  .=write  !=shell  /=command  Alt+Enter=newline", "> "} {
 		if !strings.Contains(v, w) {
 			t.Errorf("chat view lacks %q", w)
 		}
@@ -134,11 +134,11 @@ func TestViews(t *testing.T) {
 	m.inputTokens, m.cachedTokens, m.outputTokens, m.state, m.queued = 16974, 16801, 1234, stateBusy, ""
 	m.calls, m.lastIn, m.lastCached = 3, 6000, 5940
 	bar := plain(m.renderStatusBar())
-	if !strings.HasPrefix(bar, "this turn: 3 calls read 16k (98% cached), wrote 1.2k; last 6.0k, 99% cached  │  Session: ") || !strings.HasSuffix(bar, "  │  Esc to cancel  │  Enter sends a message to its next step  │  [openai] m") {
+	if !strings.HasPrefix(bar, "this turn: 3 calls, 98% cached  │  ") || !strings.HasSuffix(bar, "  │  [openai] m") || m.hints() != "Esc=stop  Enter=tell Gordi now" {
 		t.Errorf("status %q", bar)
 	}
 	m.queued = "/x"
-	if !strings.Contains(plain(m.renderStatusBar()), "Command queued - runs when this finishes") {
+	if !strings.Contains(plain(m.View()), "a command is queued for when this ends") {
 		t.Error("queued status")
 	}
 	m.width = 20

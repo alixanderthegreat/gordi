@@ -12,6 +12,7 @@ import (
 
 	"github.com/alixanderthegreat/gordi/internal/api"
 	"github.com/alixanderthegreat/gordi/internal/runtime"
+	"github.com/alixanderthegreat/gordi/internal/tools"
 )
 
 // jobClient starts input in bash on its first request, and answers every other one.
@@ -194,5 +195,42 @@ func TestEscStopsAShellCommand(t *testing.T) {
 	m = pump(t, next.(Model), msgs, cmd, func(m Model) bool { return m.state == stateInput })
 	if time.Since(began) > 2*time.Second || len(client.sent()) != 0 || m.turnCancelled {
 		t.Errorf("stopped after %s, %d requests, cancelled still %v", time.Since(began), len(client.sent()), m.turnCancelled)
+	}
+}
+
+// The bottom line fits an ordinary window, with a job running and voice aside; the keys are on the line above.
+func TestBottomLinesFit(t *testing.T) {
+	m, _ := jobModel(t, nil)
+	m.panelHidden = true
+	m.cfg.ProviderName = "openai"
+	m.calls, m.inputTokens, m.cachedTokens, m.lastIn, m.lastCached = 53, 3400000, 3380000, 76000, 75900
+	m.gaugeSnap = runtime.ContextGauge{Tokens: 76000, CompactAt: 100000}
+	m.state = stateBusy
+	go tools.ExecuteBash(t.Context(), map[string]any{"command": "sleep 60"}, m.loop.Jobs)
+	for !m.loop.Jobs.Background(tools.ByKey) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	for m.loop.Jobs.Running() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	m.width = 100
+	want := "context 76k / 100k  │  this turn: 53 calls, 99% cached  │  1 job running  │  [openai] m"
+	if got := plain(m.renderStatusBar()); got != want {
+		t.Errorf("the status line\n got %q\nwant %q", got, want)
+	}
+	if v := plain(m.View()); !strings.Contains(v, "Esc=stop  Enter=tell Gordi now  Ctrl+B=command to background") || strings.Contains(v, hintLine) {
+		t.Errorf("the keys while busy:\n%s", v)
+	}
+}
+
+func TestAStartedJobIsOneLine(t *testing.T) {
+	long := "It's running as job 19, its output going to /tmp/gordi-bash-22.log. You'll be told when it ends, even after your turn is over."
+	for in, want := range map[string]string{long: "in the background as job 19", "The user sent this command to the background. " + long: "in the background as job 19", "ordinary": "ordinary"} {
+		if got := shownResult("bash", in); got != want {
+			t.Errorf("%q", got)
+		}
+	}
+	if shownResult("read_file", long) != long {
+		t.Error("another tool's result was changed")
 	}
 }

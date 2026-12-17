@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -146,11 +147,11 @@ func TestTrailingAmpIsDropped(t *testing.T) {
 // Ctrl+B: the call returns, the command goes on past its timeout, and its end is reported.
 func TestRunningCommandGoesToTheBackground(t *testing.T) {
 	j := newTestJobs(t, time.Minute)
-	if j.Background("early") {
+	if j.Background(ByKey) {
 		t.Error("sent nothing to the background")
 	}
 	go func() {
-		for !j.Background("The user sent this command to the background.") {
+		for !j.Background(ByKey) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
@@ -181,7 +182,7 @@ func TestStopAndClose(t *testing.T) {
 	if j.HasNews() || j.TakeNews() != "" {
 		t.Error("the model is told of its own stop")
 	}
-	if s, err := j.Stop(2, "the user"); err != nil || !strings.Contains(s, "stopped by the user") {
+	if s, err := j.StopByUser(2); err != nil || !strings.Contains(s, "stopped by the user") {
 		t.Errorf("%q %v", s, err)
 	}
 	wantGone(t, byUser)
@@ -243,5 +244,73 @@ func TestLongCommandIsHandedOver(t *testing.T) {
 	}
 	if d := BackgroundBashTool().Description; strings.Contains(d, longJobHint) || strings.Contains(d, shellBackgroundHint) || !strings.Contains(d, "after 60 seconds") {
 		t.Errorf("description: %s", d)
+	}
+}
+
+// A progress bar is its last state, and colours go: a copy's output was hundreds of bars in a row.
+func TestProgressBarsAreTheirLastState(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\nb\n": "a\nb\n",
+		"start\n\r\x1b[K 1%\r\x1b[K 50%\r\x1b[K100%\nok": "start\n100%\nok",
+		"10%\r20%\r":           "20%",
+		"dos\r\nline\r\n":      "dos\nline\n",
+		"\x1b[31mred\x1b[0m é": "red é",
+	} {
+		if got := plainOutput(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+	cmd := `printf 'go\n'; sleep 0.2; for i in $(seq 1 900); do printf '\r\033[K%d of 900' $i; done; printf '\nsaved\n'`
+	if out, err := ExecuteBash(t.Context(), map[string]any{"command": cmd}, nil); err != nil || out != "go\n900 of 900\nsaved\n" {
+		t.Errorf("%q %v", out, err)
+	}
+	j := newTestJobs(t, time.Nanosecond)
+	ExecuteBash(t.Context(), map[string]any{"command": cmd, "background": true}, j)
+	waitEnded(t, j)
+	if news := j.TakeNews(); !strings.HasSuffix(news, "\n900 of 900\nsaved") {
+		t.Errorf("news %q", news)
+	}
+}
+
+func TestWaits(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"sleep 45; timeout 30 ssh host 'ls'": true, "sleep 300": true, "  sleep 90 && cat log": true, "sleep 5m; date": true,
+		"sleep 2; curl localhost": false, "echo sleep 300": false, "make; sleep 60": false, "sleepy 300": false,
+	} {
+		if got := Waits(map[string]any{"command": cmd}); got != want {
+			t.Errorf("%q: %v", cmd, got)
+		}
+	}
+	if Waits(map[string]any{"command": "sleep 300", "background": true}) {
+		t.Error("a wait in the background holds nobody up")
+	}
+}
+
+func TestJobsAreMeasured(t *testing.T) {
+	old := jobGrace
+	jobGrace = 20 * time.Millisecond
+	defer func() { jobGrace = old }()
+	j := NewJobs()
+	var mu sync.Mutex
+	var got []JobStats
+	j.OnEnd = func(s JobStats) { mu.Lock(); got = append(got, s); mu.Unlock() }
+	run := func(cmd string) { ExecuteBash(t.Context(), map[string]any{"command": cmd, "background": true}, j) }
+	run("sleep 0.2; echo four; exit 4")
+	waitEnded(t, j)
+	run("sleep 60; echo")
+	j.StopByUser(2)
+	run("cat /dev/zero | sleep 60")
+	j.Close() // waits for the last to be measured
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 3 {
+		t.Fatalf("%d measured, want 3: %+v", len(got), got)
+	}
+	a, b, c := got[0], got[1], got[2]
+	if a.How != ByModel || a.Exit != 4 || a.Stopped != "" || a.Bytes != 5 || a.Took < 200*time.Millisecond || a.Sleeps {
+		t.Errorf("the first: %+v", a)
+	}
+	if b.Stopped != "user" || b.Exit != -1 || !b.Sleeps || c.Stopped != "exit" || c.Exit != -1 {
+		t.Errorf("the stopped ones: %+v %+v", b, c)
 	}
 }

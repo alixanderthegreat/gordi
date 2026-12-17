@@ -474,7 +474,7 @@ func (m Model) view() string {
 		divider,
 		input,
 		divider, // the box's bottom edge, keeping the text off the hints
-		statusStyle.Render(fitWidth(hintLine, m.width)),
+		statusStyle.Render(fitWidth(m.hints(), m.width)),
 		m.renderStatusBar(),
 	)
 }
@@ -505,34 +505,34 @@ func (m Model) modeLabel() string {
 	return "⚡ " + mode.String()
 }
 
-// renderStatusBar is the bottom line: the context, the turn and the cache (hud.go), the session, what keys do mid-turn, voice, and last
-// the provider and model, which the cut to the width takes first.
+// renderStatusBar is the bottom line: the context, the turn and the cache (hud.go), the background jobs,
+// voice, and last the provider and model, which the cut to the width takes first. The keys are on the
+// line above, and the session's name is in /status: with both here the line ran off a 200-column screen.
 func (m Model) renderStatusBar() string {
-	const sep = "  │  "
-	bar := ""
-	for _, p := range m.hudParts() {
-		bar += p + sep
-	}
+	parts := m.hudParts()
 	if s := m.jobsText(); s != "" {
-		bar += s + sep
-	}
-	bar += "Session: " + m.loop.Session.ID
-	if m.state == stateBusy {
-		bar += sep + "Esc to cancel"
-		if m.queued != "" {
-			bar += sep + "Command queued - runs when this finishes"
-		} else {
-			bar += sep + "Enter sends a message to its next step"
-		}
+		parts = append(parts, s)
 	}
 	if v := m.voiceStatus(); v != "" {
-		bar += sep + v
+		parts = append(parts, v)
 	}
-	bar += sep + fmt.Sprintf("[%s] %s", m.cfg.ProviderName, shortModel(m.cfg.Model))
-	if m.width > 0 {
-		bar = ansi.Truncate(bar, m.width, "…")
+	parts = append(parts, fmt.Sprintf("[%s] %s", m.cfg.ProviderName, shortModel(m.cfg.Model)))
+	return statusStyle.Render(fitWidth(strings.Join(parts, "  │  "), m.width))
+}
+
+// hints is the keys that do something now: the chat's, or a running turn's.
+func (m Model) hints() string {
+	if m.state != stateBusy {
+		return hintLine
 	}
-	return statusStyle.Render(bar)
+	s := "Esc=stop  Enter=tell Gordi now"
+	if m.queued != "" {
+		s = "Esc=stop  a command is queued for when this ends"
+	}
+	if m.jobs() != nil {
+		s += "  Ctrl+B=command to background"
+	}
+	return s
 }
 
 // renderInputArea is the input box with its prompt, and the completions under it.

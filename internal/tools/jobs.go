@@ -37,12 +37,31 @@ var jobGrace = time.Second
 // `background` in words alone, the model still waited in the foreground. A var so tests can change it.
 var handOver = time.Minute
 
+// How a command came to run in the background.
+const (
+	ByModel   = "model"   // it asked for that
+	ByTime    = "time"    // the command ran past handOver
+	ByMessage = "message" // the user wrote while it ran
+	ByKey     = "key"     // the user pressed Ctrl+B
+)
+
+// JobStats is what is measured of a job that ended: never its command or its output.
+type JobStats struct {
+	How     string        // ByModel, ByTime, ByMessage or ByKey
+	Took    time.Duration // from the command's start
+	Exit    int           // -1 when it was killed
+	Stopped string        // who stopped it: "model", "user" or "exit"; "" when it ended by itself
+	Bytes   int64         // what it wrote
+	Sleeps  bool          // it began by sleeping: a wait, not work
+}
+
 // proc is one command running, its output going to a file.
 type proc struct {
 	command string
 	out     *os.File
 	kill    context.CancelFunc // kills the whole process group
-	done    chan struct{}      // closed once it has exited and err is set
+	began   time.Time
+	done    chan struct{} // closed once it has exited and err is set
 	err     error
 }
 
@@ -59,7 +78,7 @@ func startProc(command string) (*proc, error) {
 	detach(cmd) // no terminal, and kill takes the whole group
 	cmd.Stdout = out
 	cmd.Stderr = out
-	p := &proc{command: command, out: out, kill: kill, done: make(chan struct{})}
+	p := &proc{command: command, out: out, kill: kill, began: time.Now(), done: make(chan struct{})}
 	if err := cmd.Start(); err != nil {
 		kill()
 		p.discard()
@@ -106,15 +125,20 @@ func (p *proc) tail(max int64) (text string, before int64) {
 type Jobs struct {
 	mu      sync.Mutex
 	list    []*job
-	front   chan string // takes why the command now in the foreground goes to the background; nil: none is there
+	front   chan string // takes how the command now in the foreground goes to the background; nil: none is there
 	inFront *proc       // that command
 	closed  bool        // gordi is going: nothing new starts
 	ended   chan struct{}
+	ends    sync.WaitGroup // the jobs whose end isn't measured yet
+
+	// OnEnd is told of each job as it ends, from its own goroutine; nil: nobody. Set it before the first.
+	OnEnd func(JobStats)
 }
 
 type job struct {
 	*proc
 	id      int
+	how     string // how it came here
 	stopped string // who stopped it, "" when it ended by itself
 	told    bool   // the model has been told how it ended
 }
@@ -126,7 +150,7 @@ func NewJobs() *Jobs { return &Jobs{ended: make(chan struct{}, 1)} }
 func (j *Jobs) Ended() <-chan struct{} { return j.ended }
 
 // add makes p a job. When gordi is already going, p is killed instead.
-func (j *Jobs) add(p *proc) (*job, error) {
+func (j *Jobs) add(p *proc, how string) (*job, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.closed {
@@ -134,10 +158,13 @@ func (j *Jobs) add(p *proc) (*job, error) {
 		p.discard()
 		return nil, errors.New("bash: gordi is closing")
 	}
-	b := &job{proc: p, id: len(j.list) + 1}
+	b := &job{proc: p, id: len(j.list) + 1, how: how}
 	j.list = append(j.list, b)
+	j.ends.Add(1)
 	go func() {
+		defer j.ends.Done()
 		<-p.done
+		j.measure(b)
 		select {
 		case j.ended <- struct{}{}:
 		default:
@@ -146,7 +173,43 @@ func (j *Jobs) add(p *proc) (*job, error) {
 	return b, nil
 }
 
-// enterFront marks p as running in the foreground; the channel gives why when it's to go to the
+// measure tells OnEnd how b ended.
+func (j *Jobs) measure(b *job) {
+	if j.OnEnd == nil {
+		return
+	}
+	s := JobStats{How: b.how, Took: time.Since(b.began), Sleeps: sleepsFirst(b.command)}
+	var exit *exec.ExitError
+	if errors.As(b.err, &exit) {
+		s.Exit = exit.ExitCode()
+	} else if b.err != nil {
+		s.Exit = -1
+	}
+	if fi, err := os.Stat(b.out.Name()); err == nil {
+		s.Bytes = fi.Size()
+	}
+	j.mu.Lock()
+	switch b.stopped {
+	case "":
+	case byModel:
+		s.Stopped = "model"
+	case byUser:
+		s.Stopped = "user"
+	default:
+		s.Stopped = "exit"
+	}
+	j.mu.Unlock()
+	j.OnEnd(s)
+}
+
+// Who stopped a job, as the model reads it.
+const (
+	byModel = "you"
+	byUser  = "the user"
+	byExit  = "gordi, closing"
+)
+
+// enterFront marks p as running in the foreground; the channel gives how when it's to go to the
 // background. leave ends that.
 func (j *Jobs) enterFront(p *proc) (background <-chan string, leave func()) {
 	if j == nil {
@@ -165,9 +228,9 @@ func (j *Jobs) enterFront(p *proc) (background <-chan string, leave func()) {
 	}
 }
 
-// Background sends the command running in the foreground to the background, telling the model why;
-// false when none is running there.
-func (j *Jobs) Background(why string) bool {
+// Background sends the command running in the foreground to the background; how is ByMessage or ByKey.
+// False when none is running there.
+func (j *Jobs) Background(how string) bool {
 	if j == nil {
 		return false
 	}
@@ -176,7 +239,7 @@ func (j *Jobs) Background(why string) bool {
 	if j.front == nil {
 		return false
 	}
-	j.front <- why
+	j.front <- how
 	j.front = nil
 	return true
 }
@@ -210,7 +273,7 @@ func (b *job) state() string {
 func (b *job) report(max int64) string {
 	s := fmt.Sprintf("Job %d %s: %s\n", b.id, b.state(), b.command)
 	text, before := b.tail(max)
-	text = strings.TrimRight(text, "\n")
+	text = strings.TrimRight(plainOutput(text), "\n")
 	switch {
 	case text == "":
 		s += "(no output)"
@@ -297,8 +360,11 @@ func (j *Jobs) find(id int) (*job, error) {
 	return j.list[id-1], nil
 }
 
-// Stop kills job id and all it started; by says who asked. A job that has ended stays as it was.
-func (j *Jobs) Stop(id int, by string) (string, error) {
+// StopByUser kills job id and all it started.
+func (j *Jobs) StopByUser(id int) (string, error) { return j.stop(id, byUser) }
+
+// stop kills job id and all it started; by says who asked. A job that has ended stays as it was.
+func (j *Jobs) stop(id int, by string) (string, error) {
 	b, err := j.find(id)
 	if err != nil {
 		return "", err
@@ -322,6 +388,7 @@ func (j *Jobs) Close() {
 	if j == nil {
 		return
 	}
+	defer j.ends.Wait() // after the lock is let go: measuring a job takes it
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.closed {
@@ -333,6 +400,7 @@ func (j *Jobs) Close() {
 	}
 	for _, b := range j.list {
 		if b.running() {
+			b.stopped = byExit
 			b.kill()
 		}
 	}
@@ -372,7 +440,7 @@ func ExecuteJobs(input map[string]any, j *Jobs) (string, error) {
 		return j.List(), nil
 	}
 	if stop {
-		s, err := j.Stop(id, "you")
+		s, err := j.stop(id, byModel)
 		if err != nil {
 			return "", fmt.Errorf("jobs: %w", err)
 		}

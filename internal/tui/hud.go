@@ -37,16 +37,17 @@ func (m Model) turnText() string {
 	return s + ", wrote " + shortCount(m.outputTokens)
 }
 
-// lastCallText is the latest request's own prompt and cache hit, shown while a turn runs:
-// "last 19.1k, 99% cached" or "last 45.7k, cold".
-func (m Model) lastCallText() string {
-	if m.lastIn <= 0 {
-		return ""
+// turnShort is the turn in the status bar: "53 calls, 99% cached", and "last call cold" while the
+// latest request read its whole prompt. The tokens are on the turn's closing line and in /status.
+func (m Model) turnShort() string {
+	s := plural(m.calls, "call")
+	if m.cachedTokens > 0 && m.inputTokens > 0 {
+		s += fmt.Sprintf(", %d%% cached", m.cachedTokens*100/m.inputTokens)
 	}
-	if m.lastCached <= 0 {
-		return "last " + shortCount(m.lastIn) + ", cold"
+	if m.state == stateBusy && m.calls > 1 && m.lastIn > 0 && m.lastCached <= 0 {
+		s += ", last call cold"
 	}
-	return fmt.Sprintf("last %s, %d%% cached", shortCount(m.lastIn), m.lastCached*100/m.lastIn)
+	return s
 }
 
 // cacheText says, between turns, that the next one starts cold: "idle 3h: cache cold, compacts first".
@@ -105,13 +106,9 @@ func (m Model) hudParts() []string {
 	}
 	if m.calls > 0 {
 		if m.state == stateBusy {
-			s := "this turn: " + m.turnText()
-			if l := m.lastCallText(); l != "" {
-				s += "; " + l
-			}
-			parts = append(parts, s)
+			parts = append(parts, "this turn: "+m.turnShort())
 		} else {
-			parts = append(parts, "last turn: "+m.turnText())
+			parts = append(parts, "last turn: "+m.turnShort())
 		}
 	}
 	if m.state != stateBusy {
