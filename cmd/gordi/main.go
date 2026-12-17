@@ -206,11 +206,15 @@ func runPrompt(cfg *runtime.Config, loop *runtime.ConversationLoop, prompt strin
 
 // runTUI runs the full-screen interface until it quits, then saves the session.
 func runTUI(cfg *runtime.Config, loop *runtime.ConversationLoop) {
+	loop.EnableJobs()
+	defer loop.Jobs.Close()
+
 	// The terminal going away still saves; Ctrl+C belongs to the TUI.
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
 		<-sigs
+		loop.Jobs.Close()
 		saveSessionSilent(cfg.SessionDir, loop)
 		os.Exit(0)
 	}()
@@ -222,6 +226,7 @@ func runTUI(cfg *runtime.Config, loop *runtime.ConversationLoop) {
 	// which would walk the input history.
 	p := tea.NewProgram(tui.NewModel(cfg, loop), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	if _, err := p.Run(); err != nil {
+		loop.Jobs.Close()
 		fmt.Fprintf(os.Stderr, "TUI error: %v\n", err)
 		os.Exit(1)
 	}

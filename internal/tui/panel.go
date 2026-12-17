@@ -55,6 +55,9 @@ func (m Model) panelInfo() []string {
 			lines = append(lines, statusStyle.Render("Enter: to next step"))
 		}
 	}
+	if s := m.jobsText(); s != "" {
+		lines = append(lines, warnStyle.Render(s))
+	}
 	if vs := m.voiceStatus(); vs != "" {
 		lines = append(lines, statusStyle.Render(vs))
 	}

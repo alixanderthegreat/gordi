@@ -88,14 +88,14 @@ func (m Model) onStreamThinking(msg streamThinkingMsg) (tea.Model, tea.Cmd) {
 func (m Model) onStreamTool(msg streamToolMsg) (tea.Model, tea.Cmd) {
 	m.avatarToolRunning = true
 	m = m.closeMarkdown()
-	m = m.setActivity("Running "+msg.name+"…", true)
+	m = m.setActivity("Running "+msg.name+"…"+m.backgroundHint(msg.name), true)
 	m.hasStreamContent = true
 	m = m.recordToolStart(msg.name, msg.args)
 	input := msg.input
 	if len(input) > 300 { // the runtime's summary was cut; the rest is in Ctrl+O
 		input += moreMark
 	}
-	m.streamBuf += toolRunningStyle.Render("  ◆ "+msg.name+": "+input) + "\n"
+	m.streamBuf += toolRunningStyle.Render("  ◆ "+toolLabel(msg.name, msg.args)+": "+input) + "\n"
 	m.voice.reply = "" // only the text after the last tool call is spoken
 	m = m.refreshViewport()
 	return m, waitForStream(m.streamChan)
@@ -265,6 +265,8 @@ func (m Model) onStreamErr(msg streamErrMsg) (tea.Model, tea.Cmd) {
 // onShellDone shows a "!" command's output and sends it on to the model.
 func (m Model) onShellDone(msg shellDoneMsg) (tea.Model, tea.Cmd) {
 	m = m.clearActivity()
+	cancelled := m.turnCancelled
+	m.streamCancel, m.turnCancelled = nil, false
 	m.loop.NoteShellCommand(msg.command, msg.output, msg.err)
 	if out := printable(strings.TrimRight(msg.output, "\n")); out != "" {
 		m.viewBuf += out + "\n"
@@ -273,6 +275,10 @@ func (m Model) onShellDone(msg shellDoneMsg) (tea.Model, tea.Cmd) {
 		m.viewBuf += errorStyle.Render("Error: " + msg.err.Error() + "\n")
 	}
 	m.viewBuf += "\n"
+	if cancelled { // the user stopped it: the model reads that with their next message
+		m.state = stateInput
+		return m.refreshViewport(), nil
+	}
 	next, cmd := m.startTurn("") // the output waiting for the model is the whole message
 	if mm, ok := next.(Model); ok {
 		mm.viewport.GotoBottom()

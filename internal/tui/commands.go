@@ -94,6 +94,8 @@ func (m Model) handleSlashCommand(cmd string) (tea.Model, tea.Cmd) {
 		return m.startCompact()
 	case "/voice":
 		return m.handleVoiceCommand(fields)
+	case "/jobs":
+		return m.handleJobsCommand(fields)
 	case "/mcp":
 		return m.handleMCPCommand(fields)
 	case "/exit", "/quit":
