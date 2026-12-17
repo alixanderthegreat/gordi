@@ -116,7 +116,7 @@ func (m Model) viewPermission() string {
 	body := lines[top : top+shown]
 
 	parts := []string{
-		headerStyle.Render("Allow ") + userLabelStyle.Render(m.permToolName) + headerStyle.Render("?"),
+		headerStyle.Render("Allow ") + userLabelStyle.Render(toolLabel(m.permToolName, m.permArgs)) + headerStyle.Render("?"),
 		"",
 	}
 	parts = append(parts, body...)

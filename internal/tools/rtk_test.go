@@ -67,7 +67,7 @@ func TestCompressCommandWithoutRTK(t *testing.T) {
 // TestBashKeepsNoRTKCopies: a command - through rtk or not - runs with rtk's recall store and
 // telemetry off, so rtk keeps no second copy of what the model runs.
 func TestBashKeepsNoRTKCopies(t *testing.T) {
-	out, err := ExecuteBash(map[string]any{"command": "echo $RTK_RECALL $RTK_TELEMETRY_DISABLED"})
+	out, err := ExecuteBash(t.Context(), map[string]any{"command": "echo $RTK_RECALL $RTK_TELEMETRY_DISABLED"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

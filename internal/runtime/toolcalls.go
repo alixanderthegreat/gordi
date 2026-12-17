@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"fmt"
 	"github.com/alixanderthegreat/gordi/internal/api"
 	"strings"
@@ -53,8 +54,8 @@ func (loop *ConversationLoop) closeDanglingToolUses() {
 
 // ExecuteTool runs one tool call and returns its result, bounded so that no
 // single result can push the next request past the context window.
-func (loop *ConversationLoop) ExecuteTool(name string, input map[string]any) api.ContentBlock {
-	return capToolResult(loop.dispatchTool(name, input), loop.maxToolResultChars())
+func (loop *ConversationLoop) ExecuteTool(ctx context.Context, name string, input map[string]any) api.ContentBlock {
+	return capToolResult(loop.dispatchTool(ctx, name, input), loop.maxToolResultChars())
 }
 
 // maxToolResultTokens is the most any one tool result may take, whatever the window: each

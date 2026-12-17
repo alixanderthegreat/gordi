@@ -96,6 +96,8 @@ func (m Model) handleBusyKey(msg tea.KeyMsg) (next tea.Model, cmd tea.Cmd, done 
 		text = rest
 		// A message reaches the model at its next step.
 		m.loop.Interject(text)
+		// A command would hold that step up: it goes on in the background.
+		m.jobs().Background("The user wrote to you, so this command goes on in the background.")
 		m = m.closeMarkdown()
 		m.streamBuf += "\n\n" + userLabelStyle.Render("You") + ": " + text + "\n" +
 			statusStyle.Render("(Gordi reads this at its next step)") + "\n\n"
@@ -104,6 +106,8 @@ func (m Model) handleBusyKey(msg tea.KeyMsg) (next tea.Model, cmd tea.Cmd, done 
 		return m, nil, true
 	case msg.Type == tea.KeyCtrlC:
 		return m, tea.Quit, true
+	case msg.Type == tea.KeyCtrlB && m.jobs().Background("The user sent this command to the background."):
+		return m, nil, true // the command returns, and the turn goes on
 	case msg.Type == tea.KeyEsc:
 		if m.voice.speaker.Speaking() {
 			m.voice.speaker.Stop()

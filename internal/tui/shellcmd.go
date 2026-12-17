@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"github.com/alixanderthegreat/gordi/internal/tools"
 	"strings"
 
@@ -18,17 +19,19 @@ func (m Model) startShellCommand(command string) (tea.Model, tea.Cmd) {
 	m.viewBuf += userLabelStyle.Render("!") + " " + command + "\n\n"
 	m.state = stateBusy
 	m.hasStreamContent = false
-	m = m.setActivity("Running "+truncate(command, 40)+"…", true)
+	ctx, cancel := context.WithCancel(context.Background())
+	m.streamCancel, m.turnCancelled = cancel, false // Esc stops it
+	m = m.setActivity("Running "+truncate(command, 40)+"…"+m.backgroundHint("bash"), true)
 	m = m.refreshViewport()
-	return m, tea.Batch(m.spinner.Tick, runShellCommand(command))
+	return m, tea.Batch(m.spinner.Tick, runShellCommand(ctx, command, m.jobs()))
 }
 
 // runShellCommand executes command via the bash tool and returns a shellDoneMsg.
 // Bubble Tea runs the returned func in its own goroutine, so this does not
 // block the UI.
-func runShellCommand(command string) tea.Cmd {
+func runShellCommand(ctx context.Context, command string, jobs *tools.Jobs) tea.Cmd {
 	return func() tea.Msg {
-		output, err := tools.ExecuteBash(map[string]any{"command": command})
+		output, err := tools.ExecuteBash(ctx, map[string]any{"command": command}, jobs)
 		return shellDoneMsg{command: command, output: output, err: err}
 	}
 }

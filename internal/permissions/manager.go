@@ -7,6 +7,9 @@ var editTools = map[string]bool{
 	"read_file": true, "glob": true, "grep": true, "write_file": true, "file_edit": true,
 }
 
+// ownTools act only on what a call already allowed started, so they run without asking.
+var ownTools = map[string]bool{"jobs": true}
+
 // Manager decides tool calls from the mode, the rules and the user's "always" answers.
 // It is safe for concurrent use.
 type Manager struct {
@@ -55,7 +58,7 @@ func (m *Manager) CheckRule(tool, input string) (Decision, *Rule) {
 	if r != nil {
 		return DecisionAllow, r
 	}
-	if m.Mode == ModeAcceptEdits && editTools[tool] {
+	if ownTools[tool] || m.Mode == ModeAcceptEdits && editTools[tool] {
 		return DecisionAllow, nil
 	}
 	return DecisionAsk, nil

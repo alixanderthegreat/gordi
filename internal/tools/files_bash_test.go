@@ -156,26 +156,26 @@ func TestFileEdit(t *testing.T) {
 }
 
 func TestBash(t *testing.T) {
-	out, err := ExecuteBash(map[string]any{"command": "echo out; echo err >&2"})
+	out, err := ExecuteBash(t.Context(), map[string]any{"command": "echo out; echo err >&2"}, nil)
 	if err != nil || out != "out\nerr\n" {
 		t.Errorf("combined: %q %v", out, err)
 	}
-	out, err = ExecuteBash(map[string]any{"command": "echo partial; exit 3"})
+	out, err = ExecuteBash(t.Context(), map[string]any{"command": "echo partial; exit 3"}, nil)
 	if err == nil || !strings.HasPrefix(err.Error(), "command exited with error") || out != "partial\n" {
 		t.Errorf("exit 3: %q %v", out, err)
 	}
-	out, _ = ExecuteBash(map[string]any{"command": "head -c 60000 /dev/zero | tr '\\0' x"})
+	out, _ = ExecuteBash(t.Context(), map[string]any{"command": "head -c 60000 /dev/zero | tr '\\0' x"}, nil)
 	if !strings.HasPrefix(out, strings.Repeat("x", 50000)+"\n... [output truncated at 50000 characters") || !strings.Contains(out, "sed -n 1,200p") {
 		t.Errorf("truncation: %q", out[50000:])
 	}
 	old := bashTimeout
 	bashTimeout = 200 * time.Millisecond
 	defer func() { bashTimeout = old }()
-	_, err = ExecuteBash(map[string]any{"command": "sleep 5"})
+	_, err = ExecuteBash(t.Context(), map[string]any{"command": "sleep 5"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "timed out after 200ms") || !strings.Contains(err.Error(), "10m0s") {
 		t.Errorf("timeout: %v", err)
 	}
-	if _, err := ExecuteBash(map[string]any{}); err == nil || !strings.HasPrefix(err.Error(), "bash") {
+	if _, err := ExecuteBash(t.Context(), map[string]any{}, nil); err == nil || !strings.HasPrefix(err.Error(), "bash") {
 		t.Errorf("no command: %v", err)
 	}
 	for in, want := range map[any]time.Duration{float64(30): 30 * time.Second, 45: 45 * time.Second, int64(5): 5 * time.Second,

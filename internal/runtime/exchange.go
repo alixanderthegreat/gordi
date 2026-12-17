@@ -49,7 +49,8 @@ func (loop *ConversationLoop) systemPrompt() string {
 }
 
 // appendUserMessage adds the user's message to the session, led by what changes per turn:
-// the project context, the recall card when it's on (recall.go), and the notes from ! commands.
+// the project context, the recall card when it's on (recall.go), the background jobs that ended, and
+// the notes from ! commands.
 func (loop *ConversationLoop) appendUserMessage(userText string) {
 	text := userText
 	if notes := loop.takeShellNotes(); notes != "" {
@@ -58,6 +59,9 @@ func (loop *ConversationLoop) appendUserMessage(userText string) {
 		} else {
 			text = notes + "\n\n" + text
 		}
+	}
+	if news := loop.Jobs.TakeNews(); news != "" {
+		text = strings.TrimSpace(news + "\n\n" + text)
 	}
 	var injected []string
 	if loop.CtxAssembler != nil {
@@ -322,7 +326,7 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 		}
 		began := time.Now()
 		runInput, compressed := loop.compressInput(tb.name, tb.input)
-		result := loop.ExecuteTool(tb.name, runInput)
+		result := loop.ExecuteTool(ctx, tb.name, runInput)
 		result.ToolUseID = tb.id
 		repeats := loop.repeats.observe(tb.name, tb.input, result)
 		if repeats > 0 {
@@ -337,6 +341,9 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 		loop.emitToolRan(tb.name, time.Since(began).Milliseconds(), result.IsError,
 			strings.Contains(text, "[truncated:"), asked, len(text), compressed)
 		if sendEvent(ctx, events, TurnEvent{Type: TurnEventToolDone, ToolName: tb.name, ToolResult: text, ToolFailed: result.IsError}) != nil {
+			return cancelAt(i + 1)
+		}
+		if ctx.Err() != nil { // Esc while it ran: nothing after it runs
 			return cancelAt(i + 1)
 		}
 
@@ -362,7 +369,8 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 		return "", 0, 0, 0, nil
 	}
 
-	// Anything the user typed mid-turn goes with this round's results.
+	// A background job that ended, and anything the user typed mid-turn, go with this round's results.
+	results = append(results, loop.jobNews()...)
 	loop.appendToolResults(append(results, loop.interjectionBlock()...), nil, "")
 	return turn.stopReason, in, out, cached, nil
 }

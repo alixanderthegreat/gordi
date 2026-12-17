@@ -20,6 +20,10 @@ catch that in code, before it reaches you:
 - **A response the server failed to parse into a call** is retried with a note, not shown as an
   answer.
 - **A file must be read before it's edited.** An edit that doesn't match gives the closest line.
+- **Waiting is the program's job, not the model's.** A command still running after a minute goes
+  on in the background, and so does one you type over, so Gordi reads your message now. Its end is
+  reported to the model, even after its turn is over. Ctrl+B sends a running command there, Esc
+  stops it, and `/jobs` lists and stops them. They end when Gordi does.
 - **An unknown tool fails at once,** without asking your permission for something that can't
   run.
 

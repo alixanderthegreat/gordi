@@ -229,9 +229,9 @@ func NewModel(cfg *runtime.Config, loop *runtime.ConversationLoop) Model {
 	return m
 }
 
-// Init starts the cursor blinking.
+// Init starts the cursor blinking, and listens for background jobs.
 func (m Model) Init() tea.Cmd {
-	return m.textarea.Focus()
+	return tea.Batch(m.textarea.Focus(), waitForJob(m.jobs()))
 }
 
 // Update handles a message, then sends anything left waiting once the model is idle again.
@@ -257,6 +257,10 @@ func (m Model) updateTurn(msg tea.Msg) (tea.Model, tea.Cmd) {
 			after, turn := nm.startTurn(strings.Join(left, "\n\n"))
 			return after, tea.Batch(cmd, turn)
 		}
+	}
+	if nm.jobs().HasNews() {
+		after, turn := nm.startJobNews()
+		return after, tea.Batch(cmd, turn)
 	}
 	if nm.queued != "" {
 		q := nm.queued
@@ -329,6 +333,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onShellDone(msg)
 	case loginCompleteMsg:
 		return m.handleLoginComplete(msg)
+	case jobEndedMsg:
+		return m, waitForJob(m.jobs()) // updateTurn tells the model, once no turn runs
 	case compactDoneMsg:
 		return m.onCompactDone(msg)
 	case spinner.TickMsg:
@@ -506,6 +512,9 @@ func (m Model) renderStatusBar() string {
 	bar := ""
 	for _, p := range m.hudParts() {
 		bar += p + sep
+	}
+	if s := m.jobsText(); s != "" {
+		bar += s + sep
 	}
 	bar += "Session: " + m.loop.Session.ID
 	if m.state == stateBusy {

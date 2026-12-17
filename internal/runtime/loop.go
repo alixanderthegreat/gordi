@@ -42,6 +42,7 @@ type ConversationLoop struct {
 	RecallLedger string            // where each lookup's hits are written down; "": nowhere
 	Searcher     *recall.Recaller  // the search box's; nil: no library to search
 	Journal      *journal.Journal  // Gordi's own record of turns, searches and hits (journal); nil: none kept
+	Jobs         *tools.Jobs       // commands running in the background; nil: none can be started (EnableJobs)
 	Gitea        *live.Gitea       // the search's live side: Gitea's issues and PRs, as tea's default login; nil: none
 
 	repeats      repeatGuard      // the same call giving the same result again (repeat.go)
@@ -96,6 +97,21 @@ func NewConversationLoop(cfg *Config, client api.APIClient) *ConversationLoop {
 	return loop
 }
 
+// EnableJobs lets bash run commands in the background, and adds the jobs tool. It's for a session
+// someone sits at: a job's end starts a turn of its own, and a run with one prompt has no later turn.
+func (loop *ConversationLoop) EnableJobs() {
+	if loop.Jobs != nil {
+		return
+	}
+	loop.Jobs = tools.NewJobs()
+	for i, t := range loop.Tools {
+		if t.Name == "bash" {
+			loop.Tools[i] = tools.BackgroundBashTool()
+		}
+	}
+	loop.Tools = append(loop.Tools, tools.JobsTool())
+}
+
 // allTools is what the model is offered: the loop's own tools, then any MCP server's.
 func (loop *ConversationLoop) allTools() []api.Tool {
 	if loop.MCPRegistry == nil {
@@ -111,8 +127,9 @@ func (loop *ConversationLoop) allTools() []api.Tool {
 	return append(all, remote...)
 }
 
-// dispatchTool runs one call and returns its tool_result block; the caller sets ToolUseID.
-func (loop *ConversationLoop) dispatchTool(name string, input map[string]any) api.ContentBlock {
+// dispatchTool runs one call and returns its tool_result block; the caller sets ToolUseID. Only a
+// command stops when ctx ends; the other tools are short, and finish.
+func (loop *ConversationLoop) dispatchTool(ctx context.Context, name string, input map[string]any) api.ContentBlock {
 	if err := validateToolInput(name, input, loop.allTools()); err != nil {
 		return textResult(err.Error()+formatToolSchemaHint(name, loop.allTools()), true)
 	}
@@ -121,7 +138,9 @@ func (loop *ConversationLoop) dispatchTool(name string, input map[string]any) ap
 	var err error
 	switch name {
 	case "bash":
-		out, err = tools.ExecuteBash(input)
+		out, err = tools.ExecuteBash(ctx, input, loop.Jobs)
+	case "jobs":
+		out, err = tools.ExecuteJobs(input, loop.Jobs)
 	case "read_file":
 		path, _ := input["path"].(string)
 		if tools.ImageMediaType(path) != "" {

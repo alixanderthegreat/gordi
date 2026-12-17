@@ -1,0 +1,91 @@
+package tui
+
+import (
+	"strconv"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/alixanderthegreat/gordi/internal/tools"
+)
+
+// jobs.go: commands running in the background. Ctrl+B sends the running one there, and so does a
+// message typed while it runs, so the model reads it now and not when the command ends. /jobs lists and
+// stops them, and one that ends while Gordi is idle starts a turn, so nobody sits waiting for it.
+
+const jobsUsage = "/jobs            list the background jobs\n/jobs stop N     stop job N and everything it started"
+
+// jobEndedMsg says a background job ended.
+type jobEndedMsg struct{}
+
+// waitForJob waits for the next background job to end; nil when the session keeps none.
+func waitForJob(jobs *tools.Jobs) tea.Cmd {
+	if jobs == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		<-jobs.Ended()
+		return jobEndedMsg{}
+	}
+}
+
+// jobs is the session's background jobs, or nil.
+func (m Model) jobs() *tools.Jobs {
+	if m.loop == nil {
+		return nil
+	}
+	return m.loop.Jobs
+}
+
+// startJobNews starts a turn that tells the model which jobs ended.
+func (m Model) startJobNews() (tea.Model, tea.Cmd) {
+	m.viewBuf += renderBlock(statusStyle, "· a background job ended: telling Gordi")
+	return m.startTurn("")
+}
+
+// jobsText is "2 jobs running", or "" when none is.
+func (m Model) jobsText() string {
+	if n := m.jobs().Running(); n > 0 {
+		return plural(n, "job") + " running"
+	}
+	return ""
+}
+
+// handleJobsCommand is /jobs.
+func (m Model) handleJobsCommand(fields []string) (tea.Model, tea.Cmd) {
+	jobs := m.jobs()
+	if jobs == nil {
+		return m.sayErr("This session keeps no background jobs.")
+	}
+	switch {
+	case len(fields) == 1:
+		return m.say(printable(jobs.List()))
+	case len(fields) == 3 && fields[1] == "stop":
+		id, err := strconv.Atoi(strings.TrimPrefix(fields[2], "#"))
+		if err != nil {
+			break
+		}
+		said, err := jobs.Stop(id, "the user")
+		if err != nil {
+			return m.sayErr(err.Error())
+		}
+		return m.say(printable(said))
+	}
+	return m.sayErr(jobsUsage)
+}
+
+// toolLabel is a tool's name, saying when the call runs in the background.
+func toolLabel(name string, args map[string]any) string {
+	if bg, _ := args["background"].(bool); bg {
+		return name + " (background)"
+	}
+	return name
+}
+
+// backgroundHint names Ctrl+B while a command runs.
+func (m Model) backgroundHint(tool string) string {
+	if tool != "bash" || m.jobs() == nil {
+		return ""
+	}
+	return " (Ctrl+B: background)"
+}

@@ -13,7 +13,7 @@ import (
 // password - fails at once instead of taking over the TUI.
 func TestBashCannotPrompt(t *testing.T) {
 	start := time.Now()
-	_, err := ExecuteBash(map[string]any{"command": "read -r answer < /dev/tty && echo got $answer"})
+	_, err := ExecuteBash(t.Context(), map[string]any{"command": "read -r answer < /dev/tty && echo got $answer"}, nil)
 	if err == nil {
 		t.Fatal("reading the terminal should fail: there's no terminal")
 	}
@@ -50,7 +50,7 @@ func TestBashPerCallTimeoutOutlivesDefault(t *testing.T) {
 	saved := bashTimeout
 	bashTimeout = time.Second
 	defer func() { bashTimeout = saved }()
-	out, err := ExecuteBash(map[string]any{"command": "sleep 2; echo done", "timeout": float64(10)})
+	out, err := ExecuteBash(t.Context(), map[string]any{"command": "sleep 2; echo done", "timeout": float64(10)}, nil)
 	if err != nil || !strings.Contains(out, "done") {
 		t.Errorf("out=%q err=%v, want the command to outlive the 1s default", out, err)
 	}
@@ -63,7 +63,7 @@ func TestBashTimeoutKillsChildren(t *testing.T) {
 	bashTimeout = time.Second
 	defer func() { bashTimeout = saved }()
 	start := time.Now()
-	_, err := ExecuteBash(map[string]any{"command": "sleep 60 & sleep 60"})
+	_, err := ExecuteBash(t.Context(), map[string]any{"command": "sleep 60 & sleep 60"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Errorf("err = %v, want a timeout", err)
 	}
@@ -74,7 +74,7 @@ func TestBashTimeoutKillsChildren(t *testing.T) {
 
 // TestBashPromptsOff: git and ssh are told not to prompt; a GIT_SSH_COMMAND already set is kept.
 func TestBashPromptsOff(t *testing.T) {
-	out, err := ExecuteBash(map[string]any{"command": "echo $GIT_TERMINAL_PROMPT; echo $GIT_SSH_COMMAND"})
+	out, err := ExecuteBash(t.Context(), map[string]any{"command": "echo $GIT_TERMINAL_PROMPT; echo $GIT_SSH_COMMAND"}, nil)
 	if err != nil || out != "0\nssh -o BatchMode=yes\n" {
 		t.Errorf("env = %q, %v", out, err)
 	}
@@ -92,7 +92,7 @@ func TestBashPromptsOff(t *testing.T) {
 func TestBashBackgroundJob(t *testing.T) {
 	alive := t.TempDir() + "/alive"
 	start := time.Now()
-	out, err := ExecuteBash(map[string]any{"command": "(sleep 1; echo later; echo ok > " + alive + ") & echo started"})
+	out, err := ExecuteBash(t.Context(), map[string]any{"command": "(sleep 1; echo later; echo ok > " + alive + ") & echo started"}, nil)
 	if err != nil || out != "started\n" {
 		t.Errorf("out=%q err=%v, want just \"started\" and no error", out, err)
 	}

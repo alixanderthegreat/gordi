@@ -78,41 +78,41 @@ func TestDispatch(t *testing.T) {
 	f := filepath.Join(dir, "f.txt")
 	os.WriteFile(f, []byte("hello\n"), 0o644)
 
-	r := loop.dispatchTool("write_file", map[string]any{"path": f, "content": "x"})
+	r := loop.dispatchTool(t.Context(), "write_file", map[string]any{"path": f, "content": "x"})
 	if !r.IsError || !strings.Contains(resultText(r), "read it first") || r.Type != "tool_result" {
 		t.Errorf("write before read: %+v", r)
 	}
-	if r := loop.dispatchTool("read_file", map[string]any{"path": f}); r.IsError || resultText(r) != "hello\n" {
+	if r := loop.dispatchTool(t.Context(), "read_file", map[string]any{"path": f}); r.IsError || resultText(r) != "hello\n" {
 		t.Errorf("read: %+v", r)
 	}
-	if r := loop.dispatchTool("file_edit", map[string]any{"file_path": f, "old_string": "hello", "new_string": "bye"}); r.IsError {
+	if r := loop.dispatchTool(t.Context(), "file_edit", map[string]any{"file_path": f, "old_string": "hello", "new_string": "bye"}); r.IsError {
 		t.Errorf("edit after read: %+v", r)
 	}
 	newFile := filepath.Join(dir, "new.txt")
-	if r := loop.dispatchTool("write_file", map[string]any{"path": newFile, "content": "n"}); r.IsError {
+	if r := loop.dispatchTool(t.Context(), "write_file", map[string]any{"path": newFile, "content": "n"}); r.IsError {
 		t.Errorf("a new file needs no read: %+v", r)
 	}
-	if r := loop.dispatchTool("file_edit", map[string]any{"file_path": newFile, "old_string": "n", "new_string": "m"}); r.IsError {
+	if r := loop.dispatchTool(t.Context(), "file_edit", map[string]any{"file_path": newFile, "old_string": "n", "new_string": "m"}); r.IsError {
 		t.Errorf("a file just written counts as read: %+v", r)
 	}
 
-	r = loop.dispatchTool("bash", map[string]any{"command": "echo partial; exit 2"})
+	r = loop.dispatchTool(t.Context(), "bash", map[string]any{"command": "echo partial; exit 2"})
 	if !r.IsError || !strings.HasPrefix(resultText(r), "partial\nError: ") {
 		t.Errorf("failed command keeps its output first: %q", resultText(r))
 	}
-	r = loop.dispatchTool("bash", map[string]any{"command": "exit 2"})
+	r = loop.dispatchTool(t.Context(), "bash", map[string]any{"command": "exit 2"})
 	if !strings.HasPrefix(resultText(r), "Error: ") {
 		t.Errorf("no output: %q", resultText(r))
 	}
-	r = loop.dispatchTool("bash", map[string]any{})
+	r = loop.dispatchTool(t.Context(), "bash", map[string]any{})
 	if !r.IsError || !strings.Contains(resultText(r), "command") {
 		t.Errorf("validation: %q", resultText(r))
 	}
-	r = loop.dispatchTool("ask_user", map[string]any{"question": "which?"})
+	r = loop.dispatchTool(t.Context(), "ask_user", map[string]any{"question": "which?"})
 	if r.IsError || !strings.Contains(resultText(r), "Question was: which?") {
 		t.Errorf("ask_user fallback: %+v", r)
 	}
-	r = loop.dispatchTool("no_such_tool", map[string]any{})
+	r = loop.dispatchTool(t.Context(), "no_such_tool", map[string]any{})
 	if !r.IsError || !strings.HasPrefix(resultText(r), "Error: ") {
 		t.Errorf("unknown tool: %q", resultText(r))
 	}
@@ -121,12 +121,12 @@ func TestDispatch(t *testing.T) {
 		result: map[string]any{"content": []any{map[string]any{"type": "text", "text": "a"}, map[string]any{"type": "text", "text": ""}, map[string]any{"type": "text", "text": "b"}}, "isError": true}}
 	loop.MCPRegistry = mcp.NewRegistry()
 	loop.MCPRegistry.AddServer(context.Background(), "s", fake) //nolint:errcheck
-	r = loop.dispatchTool("remote", map[string]any{})
+	r = loop.dispatchTool(t.Context(), "remote", map[string]any{})
 	if !r.IsError || resultText(r) != "a\nb" {
 		t.Errorf("MCP result: %+v", r)
 	}
 	fake.result = nil
-	r = loop.dispatchTool("remote", map[string]any{})
+	r = loop.dispatchTool(t.Context(), "remote", map[string]any{})
 	if !r.IsError || !strings.HasPrefix(resultText(r), "Error: ") || !strings.Contains(resultText(r), "boom") {
 		t.Errorf("MCP error: %+v", r)
 	}

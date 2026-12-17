@@ -33,6 +33,15 @@ func (loop *ConversationLoop) TakeInterjections() []string {
 	return texts
 }
 
+// jobNews is the text block that tells the model which background jobs ended, or nil when none did.
+func (loop *ConversationLoop) jobNews() []api.ContentBlock {
+	news := loop.Jobs.TakeNews()
+	if news == "" {
+		return nil
+	}
+	return []api.ContentBlock{{Type: "text", Text: news}}
+}
+
 // interjectionBlock is the text block that carries pending messages into a round's tool results,
 // or nil when there are none.
 func (loop *ConversationLoop) interjectionBlock() []api.ContentBlock {
