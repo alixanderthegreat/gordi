@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -65,13 +66,25 @@ func (m Model) handleJobsCommand(fields []string) (tea.Model, tea.Cmd) {
 		if err != nil {
 			break
 		}
-		said, err := jobs.Stop(id, "the user")
+		said, err := jobs.StopByUser(id)
 		if err != nil {
 			return m.sayErr(err.Error())
 		}
 		return m.say(printable(said))
 	}
 	return m.sayErr(jobsUsage)
+}
+
+// startedJob matches the result of a command that went to the background.
+var startedJob = regexp.MustCompile(`(?:^|\. )It's running as (job \d+), its output going to \S+\. You'll be told when it ends`)
+
+// shownResult is a tool's result as the transcript shows it: what the model is told about a new job is
+// one word to the user. Ctrl+O has the whole.
+func shownResult(name, result string) string {
+	if m := startedJob.FindStringSubmatch(result); m != nil && name == "bash" {
+		return "in the background as " + m[1]
+	}
+	return result
 }
 
 // toolLabel is a tool's name, saying when the call runs in the background.
@@ -84,7 +97,7 @@ func toolLabel(name string, args map[string]any) string {
 
 // backgroundHint names Ctrl+B while a command runs.
 func (m Model) backgroundHint(tool string) string {
-	if tool != "bash" || m.jobs() == nil {
+	if tool != "bash" || m.jobs() == nil || !m.avatarShown() { // without the panel it's on the hint line
 		return ""
 	}
 	return " (Ctrl+B: background)"

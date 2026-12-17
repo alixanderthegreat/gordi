@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
+	"github.com/alixanderthegreat/gordi/internal/tools"
 )
 
 // telemetry.go: the events Gordi sends about its own work (internal/telemetry), so a dashboard can
@@ -17,6 +18,8 @@ import (
 //	gordi_tool  one tool call: duration, failed, output trimmed, asked you, denied; for one that
 //	            ran, the bytes the model read back and whether rtk summarized them
 //	gordi_turn  one exchange: requests, tools, and its time split into model, tools, and you
+//	gordi_job   one command that ran in the background: how it came there, its time, exit code and
+//	            bytes written, who stopped it, and whether it only waited
 //	gordi_start the build: the commit it was installed from (main.go)
 //	gordi_image one image given to the model: from your message or read_file, its size and type
 
@@ -27,12 +30,13 @@ const minPrefillSample = 500
 // turnStats accumulates one exchange for its gordi_turn event.
 type turnStats struct {
 	start                  time.Time
-	source                 string // "message", or "shell" for a ! command's output on its own
+	source                 string // "message", "shell" for a ! command's output on its own, or "job" for a background job's end
 	permMode               string // the permission mode the turn started in
 	rounds, tools, failed  int
 	retries, compactions   int
 	earlyCompactions       int // of compactions, those made early because the turn started cold
 	loopsCaught            int // replies stopped because they went round in a loop
+	waitsRefused           int // commands not run because they only waited while a job was running
 	interjections          int // messages you sent mid-turn that reached the model in it
 	modelMs, toolMs, youMs int64
 }
@@ -41,6 +45,9 @@ func (loop *ConversationLoop) startTurnStats(userText string) {
 	source := "message"
 	if userText == "" {
 		source = "shell"
+		if loop.Jobs.HasNews() && len(loop.shellNotes) == 0 {
+			source = "job"
+		}
 	}
 	loop.stats = turnStats{start: time.Now(), source: source, permMode: loop.PermMode()}
 }
@@ -92,6 +99,20 @@ func (loop *ConversationLoop) emitRun(start, firstOut time.Time, u api.UsageDelt
 		"failure":          failure,
 		"calls":            calls,
 		"images":           images,
+	})
+}
+
+// emitJob records a background job's end. It runs on the job's goroutine, beside a turn, so session is
+// the one the jobs were enabled in.
+func (loop *ConversationLoop) emitJob(session string, s tools.JobStats) {
+	loop.Telemetry.Send("gordi_job", map[string]any{
+		"session":      session,
+		"how":          s.How,
+		"ms":           s.Took.Milliseconds(),
+		"exit":         s.Exit,
+		"stopped":      s.Stopped,
+		"output_bytes": s.Bytes,
+		"sleeps":       s.Sleeps,
 	})
 }
 
@@ -151,6 +172,8 @@ func (loop *ConversationLoop) emitTurn(outcome string) {
 		"compactions_early": s.earlyCompactions,
 		"loops_caught":      s.loopsCaught,
 		"interjected":       s.interjections,
+		"waits_refused":     s.waitsRefused,
+		"jobs_running":      loop.Jobs.Running(),
 		"ms":                time.Since(s.start).Milliseconds(),
 		"model_ms":          s.modelMs,
 		"tool_ms":           s.toolMs,

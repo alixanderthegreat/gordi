@@ -33,7 +33,7 @@ func hudModel(t *testing.T, tokens int, idle time.Duration) Model {
 func TestHUD(t *testing.T) {
 	m := hudModel(t, 45687, 3*time.Hour)
 	bar := plain(m.renderStatusBar())
-	want := "context 45k / 86k  │  last turn: 412 calls read 10.0M (97% cached), wrote 48k  │  idle 3h: cache cold, compacts first  │  Session: "
+	want := "context 45k / 86k  │  last turn: 412 calls, 97% cached  │  idle 3h: cache cold, compacts first  │  ["
 	if !strings.HasPrefix(bar, want) {
 		t.Errorf("idle bar\n got %q\nwant %q…", bar, want)
 	}
@@ -44,12 +44,12 @@ func TestHUD(t *testing.T) {
 	busy := hudModel(t, 19100, 0)
 	busy.state = stateBusy
 	busy.inputTokens, busy.cachedTokens, busy.outputTokens, busy.calls, busy.lastIn, busy.lastCached = 74600, 54500, 4100, 6, 19100, 18900
-	want = "context 19k / 86k  │  this turn: 6 calls read 74k (73% cached), wrote 4.1k; last 19k, 98% cached  │  Session: "
+	want = "context 19k / 86k  │  this turn: 6 calls, 73% cached  │  ["
 	if bar := plain(busy.renderStatusBar()); !strings.HasPrefix(bar, want) {
 		t.Errorf("busy bar\n got %q\nwant %q…", bar, want)
 	}
 	busy.lastCached = 0
-	if bar := plain(busy.renderStatusBar()); !strings.Contains(bar, "last 19k, cold") {
+	if bar := plain(busy.renderStatusBar()); !strings.Contains(bar, ", last call cold") {
 		t.Errorf("cold request: %q", bar)
 	}
 	// A new turn starts with no counts until its first request: the last turn's aren't "this turn".

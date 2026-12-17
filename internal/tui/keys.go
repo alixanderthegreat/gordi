@@ -5,6 +5,8 @@ import (
 
 	keys "github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/alixanderthegreat/gordi/internal/tools"
 )
 
 // handleKey is every key outside the details view: the shortcuts first, then the screen that's
@@ -97,7 +99,7 @@ func (m Model) handleBusyKey(msg tea.KeyMsg) (next tea.Model, cmd tea.Cmd, done 
 		// A message reaches the model at its next step.
 		m.loop.Interject(text)
 		// A command would hold that step up: it goes on in the background.
-		m.jobs().Background("The user wrote to you, so this command goes on in the background.")
+		m.jobs().Background(tools.ByMessage)
 		m = m.closeMarkdown()
 		m.streamBuf += "\n\n" + userLabelStyle.Render("You") + ": " + text + "\n" +
 			statusStyle.Render("(Gordi reads this at its next step)") + "\n\n"
@@ -106,7 +108,7 @@ func (m Model) handleBusyKey(msg tea.KeyMsg) (next tea.Model, cmd tea.Cmd, done 
 		return m, nil, true
 	case msg.Type == tea.KeyCtrlC:
 		return m, tea.Quit, true
-	case msg.Type == tea.KeyCtrlB && m.jobs().Background("The user sent this command to the background."):
+	case msg.Type == tea.KeyCtrlB && m.jobs().Background(tools.ByKey):
 		return m, nil, true // the command returns, and the turn goes on
 	case msg.Type == tea.KeyEsc:
 		if m.voice.speaker.Speaking() {

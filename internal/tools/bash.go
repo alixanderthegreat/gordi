@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -133,17 +135,17 @@ func ExecuteBash(ctx context.Context, input map[string]any, jobs *Jobs) (string,
 		return out, errCancelled
 	case <-timer.C:
 		if background {
-			return startedJob(jobs, p, "")
+			return startedJob(jobs, p, ByModel)
 		}
 		if wait < timeout {
-			return startedJob(jobs, p, fmt.Sprintf("It has run for %s, so it goes on in the background. ", wait))
+			return startedJob(jobs, p, ByTime)
 		}
 		p.stop()
 		out, _ := finished(p)
 		return out, fmt.Errorf("bash: command timed out after %s; for a command that waits, pass a larger `timeout` (up to %s)",
 			timeout, maxBashTimeout)
-	case why := <-toBackground:
-		return startedJob(jobs, p, why+" ")
+	case how := <-toBackground:
+		return startedJob(jobs, p, how)
 	}
 }
 
@@ -151,13 +153,45 @@ func ExecuteBash(ctx context.Context, input map[string]any, jobs *Jobs) (string,
 var errCancelled = errors.New("bash: cancelled by the user")
 
 // startedJob makes p a background job and says so to the model.
-func startedJob(jobs *Jobs, p *proc, why string) (string, error) {
-	b, err := jobs.add(p)
+func startedJob(jobs *Jobs, p *proc, how string) (string, error) {
+	b, err := jobs.add(p, how)
 	if err != nil {
 		return "", err
 	}
+	why := ""
+	switch how {
+	case ByTime:
+		why = fmt.Sprintf("It has run for %s, so it goes on in the background. ", handOver)
+	case ByMessage:
+		why = "The user wrote to you, so this command goes on in the background. "
+	case ByKey:
+		why = "The user sent this command to the background. "
+	}
 	return fmt.Sprintf("%sIt's running as job %d, its output going to %s. You'll be told when it ends, even after your turn is over.",
 		why, b.id, p.out.Name()), nil
+}
+
+// leadingSleep matches a command that begins by sleeping.
+var leadingSleep = regexp.MustCompile(`^\s*sleep\s+(\d+(?:\.\d+)?)([smh]?)\s*(?:;|&&|\n|$)`)
+
+// minWait is the shortest leading sleep that counts as waiting: a server gets a few seconds to start.
+const minWait = 15
+
+// Waits reports whether a bash call sits in the foreground waiting: it begins with a sleep of
+// minWait seconds or more.
+func Waits(input map[string]any) bool {
+	command, _ := input["command"].(string)
+	background, _ := input["background"].(bool)
+	return !background && sleepsFirst(command)
+}
+
+func sleepsFirst(command string) bool {
+	m := leadingSleep.FindStringSubmatch(command)
+	if m == nil {
+		return false
+	}
+	n, _ := strconv.ParseFloat(m[1], 64)
+	return m[2] == "m" || m[2] == "h" || n >= minWait
 }
 
 // withoutTrailingAmp is command without an `&` at its end.
@@ -175,8 +209,10 @@ func withoutTrailingAmp(command string) string {
 func finished(p *proc) (string, error) {
 	defer p.discard()
 	output := readOutput(p.out)
-	if len(output) > maxOutputSize {
-		output = output[:maxOutputSize] + fmt.Sprintf("\n... [output truncated at %d characters; redirect the output to a file "+
+	long := len(output) > maxOutputSize
+	output = plainOutput(output[:min(len(output), maxOutputSize)])
+	if long {
+		output += fmt.Sprintf("\n... [output truncated at %d characters; redirect the output to a file "+
 			"and read the part you need, e.g. `cmd > /tmp/out; sed -n 1,200p /tmp/out`]", maxOutputSize)
 	}
 	select {

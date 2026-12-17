@@ -97,6 +97,12 @@ func NewConversationLoop(cfg *Config, client api.APIClient) *ConversationLoop {
 	return loop
 }
 
+// waitNote answers a command that only sleeps while a background job runs. Told that a job's end would
+// come by itself, the model still slept and looked, over and over, with the user kept waiting.
+const waitNote = "[Not run: it starts by waiting, and a background job is still running. Its end will be reported to you by itself, " +
+	"so there is nothing to wait for or check on. Do other work, or end your turn now with a word to the user. " +
+	"To wait for something that isn't a job of yours, run that wait with `background`.]"
+
 // EnableJobs lets bash run commands in the background, and adds the jobs tool. It's for a session
 // someone sits at: a job's end starts a turn of its own, and a run with one prompt has no later turn.
 func (loop *ConversationLoop) EnableJobs() {
@@ -104,6 +110,8 @@ func (loop *ConversationLoop) EnableJobs() {
 		return
 	}
 	loop.Jobs = tools.NewJobs()
+	session := loop.Session.ID
+	loop.Jobs.OnEnd = func(s tools.JobStats) { loop.emitJob(session, s) }
 	for i, t := range loop.Tools {
 		if t.Name == "bash" {
 			loop.Tools[i] = tools.BackgroundBashTool()
@@ -138,6 +146,11 @@ func (loop *ConversationLoop) dispatchTool(ctx context.Context, name string, inp
 	var err error
 	switch name {
 	case "bash":
+		if tools.Waits(input) && loop.Jobs.Running() > 0 {
+			loop.stats.waitsRefused++
+			out = waitNote
+			break
+		}
 		out, err = tools.ExecuteBash(ctx, input, loop.Jobs)
 	case "jobs":
 		out, err = tools.ExecuteJobs(input, loop.Jobs)

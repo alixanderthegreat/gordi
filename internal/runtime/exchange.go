@@ -147,7 +147,7 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 		if stop == stopRetry {
 			continue
 		}
-		if toolRounds > 0 && !nudged && loop.lastIsPromise() {
+		if toolRounds > 0 && !nudged && loop.Jobs.Running() == 0 && loop.lastIsPromise() { // "I'll report when it ends" is kept: the job's end starts a turn
 			nudged = true
 			loop.Session.Messages = append(loop.Session.Messages, api.Message{
 				Role:    "user",

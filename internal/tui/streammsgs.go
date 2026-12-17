@@ -130,7 +130,7 @@ func (m Model) onStreamToolDone(msg streamToolDoneMsg) (tea.Model, tea.Cmd) {
 		}
 		line := "  " + mark + " " + msg.name
 		if msg.result != "" {
-			line += " → " + cut(msg.result, 500)
+			line += " → " + cut(shownResult(msg.name, msg.result), 500)
 		}
 		m.streamBuf += style.Render(line) + "\n"
 		if msg.name == "file_edit" && !msg.failed {

@@ -2,12 +2,18 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
 	"github.com/alixanderthegreat/gordi/internal/permissions"
+	"github.com/alixanderthegreat/gordi/internal/telemetry"
+	"github.com/alixanderthegreat/gordi/internal/tools"
 )
 
 func toolNames(loop *ConversationLoop) string {
@@ -49,7 +55,7 @@ func TestJobNewsGoesWithTheNextResults(t *testing.T) {
 	loop.EnableJobs()
 	defer loop.Jobs.Close()
 	go func() {
-		for !loop.Jobs.Background("It was sent there.") {
+		for !loop.Jobs.Background(tools.ByKey) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
@@ -106,5 +112,78 @@ func TestEscStopsTheCommandAndWhatFollows(t *testing.T) {
 	}
 	if len(client.requests) != 1 {
 		t.Errorf("%d requests, want no more after Esc", len(client.requests))
+	}
+}
+
+// While a job runs, a command that only sleeps isn't run, and a turn that ends on "I'll report when it
+// ends" is left alone: both had the model polling, and the user waiting.
+func TestNoWaitingWhileAJobRuns(t *testing.T) {
+	client := &scriptedClient{tool: "bash", input: map[string]any{"command": "sleep 20; ls"}, reply: "It's running. I'll report when it ends."}
+	loop := newScriptedLoop(client, nil)
+	loop.EnableJobs()
+	defer loop.Jobs.Close()
+	go loop.ExecuteTool(t.Context(), "bash", map[string]any{"command": "sleep 60"})
+	for !loop.Jobs.Background(tools.ByKey) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	for loop.Jobs.Running() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	began := time.Now()
+	runTurn(loop, "go")
+	if time.Since(began) > 5*time.Second {
+		t.Errorf("the turn waited %s", time.Since(began))
+	}
+	if r := client.toolResult(t); r.IsError || !strings.Contains(resultText(r), "Not run") {
+		t.Errorf("the wait's result: %+v", r)
+	}
+	if len(client.requests) != 2 || loop.stats.waitsRefused != 1 {
+		t.Errorf("%d requests and %d waits refused, want 2 and 1: no nudge", len(client.requests), loop.stats.waitsRefused)
+	}
+}
+
+// A job's end is measured: numbers and names, never the command or its output. The turn it starts says so.
+func TestJobEventHoldsNoContent(t *testing.T) {
+	var mu sync.Mutex
+	var events []telemetry.Event
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var batch []telemetry.Event
+		json.NewDecoder(r.Body).Decode(&batch)
+		mu.Lock()
+		events = append(events, batch...)
+		mu.Unlock()
+	}))
+	defer srv.Close()
+	t.Setenv("GORDI_TELEMETRY", "")
+	loop := newScriptedLoop(&scriptedClient{tool: "jobs", input: map[string]any{}}, nil)
+	loop.Telemetry = telemetry.New(srv.URL)
+	loop.EnableJobs()
+	go loop.ExecuteTool(t.Context(), "bash", map[string]any{"command": "sleep 0.3; echo private words; exit 2"})
+	for !loop.Jobs.Background(tools.ByMessage) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	<-loop.Jobs.Ended()
+	runTurn(loop, "")
+	loop.Jobs.Close()
+	loop.Telemetry.Flush(5 * time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	var job, turn map[string]any
+	for _, e := range events {
+		switch e.Name {
+		case "gordi_job":
+			job = e.Fields
+		case "gordi_turn":
+			turn = e.Fields
+		}
+	}
+	if job["how"] != "message" || job["exit"] != 2.0 || job["output_bytes"] != 14.0 || job["sleeps"] != false || job["stopped"] != "" || job["ms"].(float64) < 300 {
+		t.Errorf("gordi_job %v", job)
+	}
+	if turn["source"] != "job" || turn["jobs_running"] != 0.0 {
+		t.Errorf("gordi_turn %v", turn)
+	}
+	if all, _ := json.Marshal(events); strings.Contains(string(all), "private") {
+		t.Errorf("an event holds the job's words: %s", all)
 	}
 }
