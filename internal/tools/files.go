@@ -48,6 +48,9 @@ func ExecuteReadFile(input map[string]any) (string, error) {
 	}
 	path = expandHome(path)
 	info, err := os.Stat(path)
+	if notExist(err) {
+		return "", missing("read_file", path)
+	}
 	if err != nil {
 		return "", fmt.Errorf("read_file: %w", err)
 	}

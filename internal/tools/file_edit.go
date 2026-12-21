@@ -54,6 +54,9 @@ func ExecuteFileEdit(input map[string]any) (string, error) {
 	replaceAll, _ := input["replace_all"].(bool)
 
 	data, err := os.ReadFile(path)
+	if notExist(err) {
+		return "", missing("file_edit", path)
+	}
 	if err != nil {
 		return "", fmt.Errorf("file_edit: %w", err)
 	}
