@@ -3,6 +3,7 @@ package tools
 import (
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -37,6 +38,11 @@ func ExecuteGlob(input map[string]any) (string, error) {
 		base = "."
 	}
 	base = expandHome(base)
+	// A folder that isn't there must not read as an empty one: "No files found" sent a model back to
+	// the same wrong path.
+	if _, err := os.Stat(base); notExist(err) {
+		return "", missing("glob", base)
+	}
 
 	var matches []string
 	if i := strings.Index(pattern, "**"); i >= 0 {

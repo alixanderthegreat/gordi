@@ -67,6 +67,9 @@ func ExecuteGrep(input map[string]any) (string, error) {
 		return "", fmt.Errorf("grep: invalid regular expression %q: %v", pattern, err)
 	}
 	info, err := os.Stat(root)
+	if notExist(err) {
+		return "", missing("grep", root)
+	}
 	if err != nil {
 		return "", fmt.Errorf("grep: cannot access %s: %v", root, err)
 	}
