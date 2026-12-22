@@ -33,7 +33,7 @@ func hudModel(t *testing.T, tokens int, idle time.Duration) Model {
 func TestHUD(t *testing.T) {
 	m := hudModel(t, 45687, 3*time.Hour)
 	bar := plain(m.renderStatusBar())
-	want := "context 45k / 86k  │  last turn: 412 calls, 97% cached  │  idle 3h: cache cold, compacts first  │  ["
+	want := "default  │  context 45k / 86k  │  last turn: 412 calls, 97% cached  │  idle 3h: cache cold, compacts first  │  ["
 	if !strings.HasPrefix(bar, want) {
 		t.Errorf("idle bar\n got %q\nwant %q…", bar, want)
 	}
@@ -44,7 +44,7 @@ func TestHUD(t *testing.T) {
 	busy := hudModel(t, 19100, 0)
 	busy.state = stateBusy
 	busy.inputTokens, busy.cachedTokens, busy.outputTokens, busy.calls, busy.lastIn, busy.lastCached = 74600, 54500, 4100, 6, 19100, 18900
-	want = "context 19k / 86k  │  this turn: 6 calls, 73% cached  │  ["
+	want = "default  │  context 19k / 86k  │  this turn: 6 calls, 73% cached  │  ["
 	if bar := plain(busy.renderStatusBar()); !strings.HasPrefix(bar, want) {
 		t.Errorf("busy bar\n got %q\nwant %q…", bar, want)
 	}

@@ -12,15 +12,13 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// The right panel under Gordi: what the header, the key hints and the status
-// bar said, moved out of the chat's way when the avatar shows. It sits beside the top of the chat
-// only, so the rows below copy clean; Ctrl+O's full-width view is the place to copy from.
+// The drawer (Ctrl+P, greatproject #2754): it slides up from the bottom, above the input box, with the
+// gopher and more than the status bar has room for. The chat keeps every column, so its rows copy
+// clean whether the drawer is open or not.
 
-// panelInfo is the panel's lines under the gopher's label, each cut to the panel's width.
+// panelInfo is the drawer's lines beside the gopher, laid out in columns (renderDrawer).
 func (m Model) panelInfo() []string {
-	rule := dividerStyle.Render(strings.Repeat("─", avatarCols-2))
 	var lines []string
-	lines = append(lines, rule)
 	if m.loop != nil {
 		lines = append(lines, headerStyle.Render(shortModel(m.cfg.Model)),
 			modelTagStyle.Render(m.cfg.ProviderName+" · "+appVersion))
@@ -61,9 +59,8 @@ func (m Model) panelInfo() []string {
 	if vs := m.voiceStatus(); vs != "" {
 		lines = append(lines, statusStyle.Render(vs))
 	}
-	lines = append(lines, rule)
 	for _, k := range [][2]string{
-		{"Enter", "chat"}, {"?", "search"}, {"Shift+Tab", "mode"}, {"Ctrl+P", "hide panel"}, {"/help", "help & keys"},
+		{"Enter", "chat"}, {"?", "search"}, {"Shift+Tab", "mode"}, {"Ctrl+P", "close"}, {"/help", "help & keys"},
 	} {
 		lines = append(lines, userLabelStyle.Render(k[0])+" "+statusStyle.Render(k[1]))
 	}
@@ -96,11 +93,11 @@ func shortCount(n int) string {
 	return fmt.Sprint(n)
 }
 
-// The panel's on/off (Ctrl+P): beside the chat, a copied row picks up the
-// panel's text, so it can be put away to copy and brought back. The choice outlasts the session.
+// The drawer's open or shut (Ctrl+P); the choice outlasts the session. It starts shut. The old right
+// panel's panel_hidden is left unread: the drawer is a new choice.
 
 type tuiPrefs struct {
-	PanelHidden bool `json:"panel_hidden"`
+	DrawerOpen bool `json:"drawer_open"`
 }
 
 // prefsPath is where the TUI's own choices are kept; empty when there's no config directory.
@@ -132,10 +129,10 @@ func savePrefs(p tuiPrefs) {
 	os.WriteFile(path, b, 0o600)           //nolint:errcheck // losing the choice costs a key press
 }
 
-// togglePanel puts the panel away or brings it back, and lays the screen out again for it.
+// togglePanel opens or shuts the drawer, and lays the screen out again for it.
 func (m Model) togglePanel() (Model, tea.Cmd) {
-	m.panelHidden = !m.panelHidden
-	savePrefs(tuiPrefs{PanelHidden: m.panelHidden})
+	m.drawerOpen = !m.drawerOpen
+	savePrefs(tuiPrefs{DrawerOpen: m.drawerOpen})
 	m = m.resizeViewport()
 	return m.startAvatar()
 }

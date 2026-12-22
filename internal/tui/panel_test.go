@@ -27,58 +27,96 @@ func TestShortModel(t *testing.T) {
 	}
 }
 
-// TestPanelTakesTheHeaderHintsAndStatus: on a wide terminal the header, the key hints and the
-// status bar are in the panel and not across the bottom, and the chat gets their three lines;
-// narrow, they stay where they were.
-func TestPanelTakesTheHeaderHintsAndStatus(t *testing.T) {
+func drawerModel(cfg *runtime.Config, width, height int, open bool) Model {
+	m := NewModel(cfg, runtime.NewConversationLoop(cfg, &recordingClient{}))
+	m.drawerOpen = open
+	mm, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+	return mm.(Model)
+}
+
+// TestNoTitleLine: the chat starts on the top line, and the mode is first on the status bar at the
+// bottom, after the hint row and its rule (greatproject #2754).
+func TestNoTitleLine(t *testing.T) {
 	cfg := &runtime.Config{Model: "example/Coder-7B-Instruct-Q6_K", ProviderName: "openai"}
-	view := func(width int) (Model, string) {
-		m := NewModel(cfg, runtime.NewConversationLoop(cfg, &recordingClient{}))
-		mm, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: 50})
-		m = mm.(Model)
-		return m, ansi.Strip(m.View())
+	m := drawerModel(cfg, 90, 30, false)
+	v := ansi.Strip(m.View())
+	if strings.Contains(v, "Gordi "+appVersion) {
+		t.Errorf("the title line is still on screen")
 	}
-	wide, w := view(130)
-	if strings.Contains(w, "Enter=chat") || strings.Contains(w, "[openai] ") {
-		t.Errorf("wide: the hint or header row is still across the chat")
+	lines := strings.Split(v, "\n")
+	if len(lines) > 30 {
+		t.Errorf("%d lines on a 30-line terminal", len(lines))
 	}
-	for _, want := range []string{"Coder-7B-Instruct", "openai · " + appVersion, "default", "session …", "/help help & keys"} {
-		if !strings.Contains(w, want) {
-			t.Errorf("wide: panel lacks %q", want)
-		}
+	last := lines[len(lines)-1]
+	if !strings.HasPrefix(last, "default  │  ") || !strings.HasSuffix(strings.TrimRight(last, " "), "[openai] Coder-7B-Instruct") {
+		t.Errorf("status bar %q: want the mode first and the model last", last)
 	}
-	for _, line := range strings.Split(w, "\n") {
-		if ansi.StringWidth(line) > 130 {
-			t.Errorf("wide: a line of %d columns", ansi.StringWidth(line))
-		}
-	}
-	narrow, n := view(90)
-	if !strings.Contains(n, "Enter=chat") || !strings.Contains(n, "Gordi "+appVersion+"  default") || !strings.Contains(n, "[openai] Coder-7B-Instruct") {
-		t.Errorf("narrow: the hint, header or status rows are gone")
-	}
-	for _, line := range strings.Split(n, "\n") {
-		if ansi.StringWidth(line) > 90 {
-			t.Errorf("narrow: a line of %d columns", ansi.StringWidth(line))
-		}
-	}
-	if wide.viewport.Height != narrow.viewport.Height+4 {
-		t.Errorf("viewport %d lines wide, %d narrow: want 4 more beside the panel", wide.viewport.Height, narrow.viewport.Height)
-	}
-	// Narrow, a rule under the input keeps the text off the hint row.
-	nl := strings.Split(n, "\n")
-	for i, line := range nl {
-		if strings.HasPrefix(line, "Enter=chat") && (i < 1 || !strings.HasPrefix(nl[i-1], "───")) {
-			t.Errorf("no rule above the hint row: %q", nl[max(i-1, 0)])
-		}
-	}
-	if got := strings.Count(w, "\n"); got > 50 {
-		t.Errorf("wide view is %d lines on a 50-line terminal", got+1)
+	if !strings.HasPrefix(lines[len(lines)-2], "Enter=chat") || !strings.HasPrefix(lines[len(lines)-3], "───") {
+		t.Errorf("the hint row and its rule aren't above the status bar")
 	}
 }
 
-// TestCtrlPPutsThePanelAway: Ctrl+P gives a full-width chat with the bottom rows back, a second
-// brings the panel back, and a new session starts the way the last was left.
-func TestCtrlPPutsThePanelAway(t *testing.T) {
+// TestDrawerOpensAboveTheInput: open, the drawer sits between the chat and the input box with the
+// gopher and the panel's lines, the chat keeps every column and gives up the drawer's rows, and no
+// line runs past the edge.
+func TestDrawerOpensAboveTheInput(t *testing.T) {
+	cfg := &runtime.Config{Model: "example/Coder-7B-Instruct-Q6_K", ProviderName: "openai"}
+	shut := drawerModel(cfg, 130, 40, false)
+	open := drawerModel(cfg, 130, 40, true)
+	if !open.drawerShown() || shut.drawerShown() {
+		t.Fatalf("drawer shown: open %v, shut %v", open.drawerShown(), shut.drawerShown())
+	}
+	if open.viewport.Width != 130 || shut.viewport.Width != 130 {
+		t.Errorf("viewport %d wide open, %d shut; want 130 both", open.viewport.Width, shut.viewport.Width)
+	}
+	if open.viewport.Height != shut.viewport.Height-drawerRows {
+		t.Errorf("viewport %d lines open, %d shut; want %d fewer", open.viewport.Height, shut.viewport.Height, drawerRows)
+	}
+	v := ansi.Strip(open.View())
+	for _, want := range []string{"Coder-7B-Instruct", "openai · " + appVersion, "session …", "/help help & keys", "Ctrl+P close", "Enter=chat"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("open: lacks %q", want)
+		}
+	}
+	lines := strings.Split(v, "\n")
+	if len(lines) > 40 {
+		t.Errorf("%d lines on a 40-line terminal", len(lines))
+	}
+	drawer, input := -1, -1
+	for i, l := range lines {
+		if strings.Contains(l, "openai · ") {
+			drawer = i
+		}
+		if strings.HasPrefix(l, "> ") {
+			input = i
+		}
+		if ansi.StringWidth(l) > 130 {
+			t.Errorf("a line of %d columns", ansi.StringWidth(l))
+		}
+	}
+	if drawer < 0 || input < 0 || drawer > input {
+		t.Errorf("the drawer (line %d) isn't above the input (line %d)", drawer, input)
+	}
+	if !open.avatarTicking || shut.avatarTicking {
+		t.Errorf("gopher ticking: open %v, shut %v", open.avatarTicking, shut.avatarTicking)
+	}
+}
+
+// TestDrawerStaysShutWhenItDoesNotFit: on a narrow or short terminal the open drawer doesn't show,
+// the chat keeps its lines, and no tick is armed.
+func TestDrawerStaysShutWhenItDoesNotFit(t *testing.T) {
+	cfg := &runtime.Config{Model: "m", ProviderName: "openai"}
+	for _, size := range [][2]int{{50, 40}, {130, 14}} {
+		m := drawerModel(cfg, size[0], size[1], true)
+		if m.drawerShown() || m.avatarTicking || strings.Contains(ansi.Strip(m.View()), "Ctrl+P close") {
+			t.Errorf("%dx%d: the drawer showed", size[0], size[1])
+		}
+	}
+}
+
+// TestCtrlPOpensTheDrawer: a new session starts shut; Ctrl+P opens the drawer, a second shuts it,
+// and a new session starts the way the last was left.
+func TestCtrlPOpensTheDrawer(t *testing.T) {
 	cfg := &runtime.Config{Model: "example/Coder-7B-Instruct-Q6_K", ProviderName: "openai"}
 	start := func() Model {
 		m := NewModel(cfg, runtime.NewConversationLoop(cfg, &recordingClient{}))
@@ -89,36 +127,38 @@ func TestCtrlPPutsThePanelAway(t *testing.T) {
 		mm, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
 		return mm.(Model)
 	}
-	m := press(start())
-	v := ansi.Strip(m.View())
-	if m.viewport.Width != 130 || !strings.Contains(v, "Enter=chat") || strings.Contains(v, "/help help & keys") {
-		t.Errorf("hidden: viewport %d wide, hint row %v, panel %v", m.viewport.Width, strings.Contains(v, "Enter=chat"), strings.Contains(v, "/help help & keys"))
+	savePrefs(tuiPrefs{})
+	if start().drawerOpen {
+		t.Errorf("a new session started with the drawer open")
 	}
-	if !start().panelHidden {
-		t.Errorf("a new session didn't start with the panel away")
+	m := press(start())
+	if !m.drawerShown() || !strings.Contains(ansi.Strip(m.View()), "Ctrl+P close") {
+		t.Errorf("Ctrl+P didn't open the drawer")
+	}
+	if !start().drawerOpen {
+		t.Errorf("a new session didn't start with the drawer open")
 	}
 	m = press(m)
-	if m.viewport.Width != 130-avatarCols || !strings.Contains(ansi.Strip(m.View()), "/help help & keys") {
-		t.Errorf("shown again: viewport %d wide", m.viewport.Width)
+	if m.drawerShown() || strings.Contains(ansi.Strip(m.View()), "Ctrl+P close") {
+		t.Errorf("a second Ctrl+P didn't shut it")
 	}
-	if start().panelHidden {
-		t.Errorf("a new session didn't start with the panel back")
+	if start().drawerOpen {
+		t.Errorf("a new session didn't start shut again")
 	}
 }
 
-// TestLongModelLeavesTheModeInSight: without the panel, a long model name no longer pushes the
-// permission mode off the top line; the model goes at the end of the status bar, shortened.
+// TestLongModelLeavesTheModeInSight: a long model name never pushes the permission mode off the
+// screen: the mode is first on the status bar, the model last and shortened.
 func TestLongModelLeavesTheModeInSight(t *testing.T) {
 	cfg := &runtime.Config{Model: "DavidAU/Qwen3.8-27B-TBrill-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q6_K", ProviderName: "openai"}
 	m := NewModel(cfg, runtime.NewConversationLoop(cfg, &recordingClient{}))
 	m.loop.PermManager = permissions.NewManager(permissions.ModeAcceptEdits, nil)
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
 	m = mm.(Model)
-	m.panelHidden = true
 	v := ansi.Strip(m.View())
-	top := strings.TrimRight(strings.SplitN(v, "\n", 2)[0], " ")
-	if top != "Gordi "+appVersion+"  ⚡ accept-edits" {
-		t.Errorf("top line %q", top)
+	lines := strings.Split(v, "\n")
+	if last := lines[len(lines)-1]; !strings.HasPrefix(last, "⚡ accept-edits  │  ") {
+		t.Errorf("status bar %q", last)
 	}
 	if strings.Contains(v, "DavidAU/") || strings.Contains(v, "Q6_K") {
 		t.Errorf("the full model name is still on screen")
@@ -126,7 +166,7 @@ func TestLongModelLeavesTheModeInSight(t *testing.T) {
 	if !strings.Contains(v, "[openai] Qwen3.8-27B") {
 		t.Errorf("the model isn't in the status bar")
 	}
-	for _, line := range strings.Split(v, "\n") {
+	for _, line := range lines {
 		if ansi.StringWidth(line) > 80 {
 			t.Errorf("a line of %d columns: %q", ansi.StringWidth(line), line)
 		}

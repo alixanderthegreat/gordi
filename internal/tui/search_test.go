@@ -65,7 +65,7 @@ func TestPromptSaysWhereEnterSends(t *testing.T) {
 			t.Errorf("prompt for %q: %q, want it to start %q", value, got, want)
 		}
 	}
-	if !m.avatarShown() && !strings.Contains(plain(m.View()), "Enter=chat  ?=search") {
+	if !strings.Contains(plain(m.View()), "Enter=chat  ?=search") {
 		t.Error("the hint line doesn't say Enter sends to the model")
 	}
 }

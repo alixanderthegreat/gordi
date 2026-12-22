@@ -88,7 +88,7 @@ func (m Model) onStreamThinking(msg streamThinkingMsg) (tea.Model, tea.Cmd) {
 func (m Model) onStreamTool(msg streamToolMsg) (tea.Model, tea.Cmd) {
 	m.avatarToolRunning = true
 	m = m.closeMarkdown()
-	m = m.setActivity("Running "+msg.name+"…"+m.backgroundHint(msg.name), true)
+	m = m.setActivity("Running "+msg.name+"…", true)
 	m.hasStreamContent = true
 	m = m.recordToolStart(msg.name, msg.args)
 	input := msg.input
@@ -217,7 +217,7 @@ func (m Model) onPermAsk(msg streamPermAskMsg) (tea.Model, tea.Cmd) {
 	m.permScroll = 0
 	m.permReplyCh = msg.reply
 	m.viewport.Height = m.height - 8 // room for the box
-	m.viewport.Width = m.chatWidth()
+	m.viewport.Width = m.width
 	m = m.refreshViewport()
 	return m, nil
 }
@@ -235,7 +235,7 @@ func (m Model) onAskUser(msg streamAskUserMsg) (tea.Model, tea.Cmd) {
 	// The question stays in the chat after it's answered.
 	m.viewBuf += statusStyle.Render("Gordi asks:") + " " + msg.question + "\n\n"
 	m.viewport.Height = max(3, m.height-lipgloss.Height(m.viewAskUser()))
-	m.viewport.Width = m.chatWidth()
+	m.viewport.Width = m.width
 	m = m.refreshViewport()
 	return m, nil
 }

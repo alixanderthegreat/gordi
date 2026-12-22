@@ -116,25 +116,21 @@ func TestViews(t *testing.T) {
 		t.Error("not ready")
 	}
 	m.ready = true
-	m.panelHidden = true
-	if m.avatarShown() {
-		t.Skip("panel always shown at this size")
-	}
 	v := plain(m.View())
-	for _, w := range []string{"Gordi " + appVersion, "[openai] m", "Enter=chat  ?=search  +=tell  .=write  !=shell  /=command  Alt+Enter=newline", "> "} {
+	for _, w := range []string{"default  │  ", "[openai] m", "Enter=chat  ?=search  +=tell  .=write  !=shell  /=command  Alt+Enter=newline", "> "} {
 		if !strings.Contains(v, w) {
 			t.Errorf("chat view lacks %q", w)
 		}
 	}
 	m.loop.PermManager = permissions.NewManager(permissions.ModeBypassPermissions, nil)
-	if got := plain(m.renderHeader()); got != "Gordi "+appVersion+"  ⚡ bypass" {
-		t.Errorf("header %q", got)
+	if got := plain(m.renderStatusBar()); !strings.HasPrefix(got, "⚡ bypass  │  ") {
+		t.Errorf("status bar %q, want the mode first", got)
 	}
 	m.width = 400 // room for the whole bar
 	m.inputTokens, m.cachedTokens, m.outputTokens, m.state, m.queued = 16974, 16801, 1234, stateBusy, ""
 	m.calls, m.lastIn, m.lastCached = 3, 6000, 5940
 	bar := plain(m.renderStatusBar())
-	if !strings.HasPrefix(bar, "this turn: 3 calls, 98% cached  │  ") || !strings.HasSuffix(bar, "  │  [openai] m") || m.hints() != "Esc=stop  Enter=tell Gordi now" {
+	if !strings.HasPrefix(bar, "⚡ bypass  │  this turn: 3 calls, 98% cached  │  ") || !strings.HasSuffix(bar, "  │  [openai] m") || m.hints() != "Esc=stop  Enter=tell Gordi now" {
 		t.Errorf("status %q", bar)
 	}
 	m.queued = "/x"
@@ -153,8 +149,8 @@ func TestViews(t *testing.T) {
 
 	m.state = stateInput
 	h := m.height
-	if got := m.viewportHeight(); got != h-7 {
-		t.Errorf("viewport height %d, want %d", got, h-7)
+	if got := m.viewportHeight(); got != h-6 {
+		t.Errorf("viewport height %d, want %d", got, h-6)
 	}
 	m.height = 3
 	if m.viewportHeight() != 1 {

@@ -9,8 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Gordi's avatar: a gopher (the Go gopher was designed by Renée French, CC BY 4.0), pinned to
-// the chat's top-right, his face following what Gordi is doing. He's the splash gopher
+// Gordi's avatar: a gopher (the Go gopher was designed by Renée French, CC BY 4.0), at the left of
+// the drawer (Ctrl+P, panel.go), his face following what Gordi is doing. He's the splash gopher
 // (mascotGrid, logo.go) itself, drawn at half the size.
 
 type avatarState int
@@ -30,7 +30,9 @@ var avatarLabels = map[avatarState]string{
 
 const (
 	avatarCols     = 20 + 2 // the splash gopher's 20 pixels, one column each, and a gutter
-	avatarMinWidth = 100    // narrower than this, the chat keeps every column
+	drawerMinWidth = 60     // narrower than this, the drawer stays shut
+	drawerRows     = 1 + 7  // its rule, then the gopher's 6 lines and his label
+	drawerMinChat  = 6      // the chat lines the drawer always leaves
 	avatarTick     = 250 * time.Millisecond
 	avatarBlinkGap = 16 // idle frames between blinks: one blink every 4s
 )
@@ -51,15 +53,9 @@ func avatarTickCmd() tea.Cmd {
 	return tea.Tick(avatarTick, func(time.Time) tea.Msg { return avatarTickMsg{} })
 }
 
-// avatarShown is whether the terminal is wide enough for the avatar beside the chat.
-func (m Model) avatarShown() bool { return m.width >= avatarMinWidth && !m.panelHidden }
-
-// chatWidth is the viewport's width: the terminal's, less the avatar's column when it shows.
-func (m Model) chatWidth() int {
-	if m.avatarShown() {
-		return m.width - avatarCols
-	}
-	return m.width
+// drawerShown is whether the drawer is open (Ctrl+P) and the terminal has room for it.
+func (m Model) drawerShown() bool {
+	return m.drawerOpen && m.width >= drawerMinWidth && m.height >= drawerRows+drawerMinChat+5+m.textarea.Height()
 }
 
 func (m Model) avatarNow() avatarState {
@@ -76,10 +72,10 @@ func (m Model) avatarNow() avatarState {
 	return avatarIdle
 }
 
-// startAvatar arms the tick when the avatar shows and isn't already ticking; a narrow terminal costs
+// startAvatar arms the tick when the drawer shows and isn't already ticking; a shut drawer costs
 // no ticks.
 func (m Model) startAvatar() (Model, tea.Cmd) {
-	if !m.avatarShown() || m.avatarTicking {
+	if !m.drawerShown() || m.avatarTicking {
 		return m, nil
 	}
 	m.avatarTicking = true
@@ -87,7 +83,7 @@ func (m Model) startAvatar() (Model, tea.Cmd) {
 }
 
 func (m Model) onAvatarTick() (Model, tea.Cmd) {
-	if !m.avatarShown() {
+	if !m.drawerShown() {
 		m.avatarTicking = false
 		return m, nil
 	}
@@ -151,9 +147,8 @@ func avatarTwitch(g [][]byte, c, dx int) {
 
 // renderAvatar draws the gopher with half blocks, two pixels to a character - a top one in the
 // foreground of "▀" and a bottom one behind it - so the splash's 20x11 gopher fits in 20 columns
-// and 6 lines, pixels still square. Then the label and the panel's other lines (panel.go), padded
-// to height lines.
-func renderAvatar(s avatarState, frame, height int, info ...string) string {
+// and 6 lines, pixels still square. Then his label: 7 lines, each avatarCols wide.
+func renderAvatar(s avatarState, frame int) []string {
 	g := avatarGrid(s, frame)
 	if len(g)%2 == 1 {
 		g = append(g, []byte(strings.Repeat(".", len(g[0]))))
@@ -178,28 +173,29 @@ func renderAvatar(s avatarState, frame, height int, info ...string) string {
 		}
 		lines = append(lines, b.String())
 	}
-	label := avatarLabels[s]
-	lines = append(lines, "  "+statusStyle.Render(lipgloss.PlaceHorizontal(avatarCols-2, lipgloss.Center, label)))
-	for _, l := range info {
-		lines = append(lines, "  "+ansi.Truncate(l, avatarCols-2, "…"))
-	}
-	for len(lines) < height {
-		lines = append(lines, "")
-	}
-	if len(lines) > height {
-		lines = lines[:height]
-	}
-	return strings.Join(lines, "\n")
+	return append(lines, "  "+statusStyle.Render(lipgloss.PlaceHorizontal(avatarCols-2, lipgloss.Center, avatarLabels[s])))
 }
 
-// withAvatar puts the avatar beside the viewport's view when there's room.
-func (m Model) withAvatar(view string) string {
-	if !m.avatarShown() {
-		return view
+// renderDrawer is the drawer: a rule, then the gopher at the left and the panel's lines (panelInfo)
+// in columns across the rest, as many columns as fit; drawerRows lines, none past the width.
+func (m Model) renderDrawer() string {
+	const rows, colWidth = drawerRows - 1, 26
+	lines := make([]string, rows)
+	for i, g := range renderAvatar(m.avatarNow(), m.avatarFrame) {
+		lines[i] = g + strings.Repeat(" ", max(avatarCols-ansi.StringWidth(g), 0))
 	}
-	// Cut to the chat's width, whatever the viewport was last sized to, so the row never runs
-	// past the terminal's edge.
-	view = lipgloss.NewStyle().MaxWidth(m.chatWidth()).Render(view)
-	h := lipgloss.Height(view)
-	return lipgloss.JoinHorizontal(lipgloss.Top, view, renderAvatar(m.avatarNow(), m.avatarFrame, h, m.panelInfo()...))
+	info := m.panelInfo()
+	for c := 0; c*rows < len(info) && avatarCols+(c+1)*colWidth <= m.width; c++ {
+		for r := 0; r < rows && c*rows+r < len(info); r++ {
+			cell := ansi.Truncate(info[c*rows+r], colWidth-2, "…")
+			lines[r] += cell + strings.Repeat(" ", max(colWidth-ansi.StringWidth(cell), 0))
+		}
+		for r := len(info) - c*rows; r < rows; r++ {
+			lines[r] += strings.Repeat(" ", colWidth)
+		}
+	}
+	for i := range lines {
+		lines[i] = fitWidth(strings.TrimRight(lines[i], " "), m.width)
+	}
+	return dividerStyle.Render(strings.Repeat("─", max(m.width, 0))) + "\n" + strings.Join(lines, "\n")
 }
