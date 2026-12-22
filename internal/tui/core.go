@@ -102,7 +102,7 @@ type Model struct {
 
 	// The avatar panel.
 	avatarFrame       int
-	panelHidden       bool
+	drawerOpen        bool
 	lastAnswer        string // the last finished answer as written, for Ctrl+Y (copy.go)
 	avatarTicking     bool
 	avatarToolRunning bool
@@ -211,19 +211,19 @@ func NewModel(cfg *runtime.Config, loop *runtime.ConversationLoop) Model {
 	}
 
 	m := Model{
-		state:       stateInput,
-		textarea:    ta,
-		spinner:     sp,
-		history:     loadInputHistory(historyPath(cfg.SessionDir)),
-		panelHidden: loadPrefs().PanelHidden,
-		loop:        loop,
-		cfg:         cfg,
-		viewBuf:     buf,
-		voice:       newVoiceState(cfg),
-		tools:       toolsFromHistory(loop.Session.Messages),
-		md:          md,
-		wrapped:     &wrapCache{},
-		gaugeSnap:   loop.Gauge(),
+		state:      stateInput,
+		textarea:   ta,
+		spinner:    sp,
+		history:    loadInputHistory(historyPath(cfg.SessionDir)),
+		drawerOpen: loadPrefs().DrawerOpen,
+		loop:       loop,
+		cfg:        cfg,
+		viewBuf:    buf,
+		voice:      newVoiceState(cfg),
+		tools:      toolsFromHistory(loop.Session.Messages),
+		md:         md,
+		wrapped:    &wrapCache{},
+		gaugeSnap:  loop.Gauge(),
 	}
 	m.sendModeEvent("start")
 	return m
@@ -453,7 +453,7 @@ func (m Model) view() string {
 	case statePermission:
 		return m.viewPermissionOverlay()
 	case stateAskUser:
-		return lipgloss.JoinVertical(lipgloss.Top, m.withAvatar(m.viewport.View()), m.viewAskUser())
+		return lipgloss.JoinVertical(lipgloss.Top, m.viewport.View(), m.viewAskUser())
 	case stateLoginProvider:
 		return m.viewLoginProvider()
 	case stateLoginAPIKey:
@@ -461,28 +461,20 @@ func (m Model) view() string {
 	}
 
 	divider := dividerStyle.Render(strings.Repeat("─", max(m.width, 0)))
-	activity := m.renderActivityRow()
-	input := m.renderInputArea()
-	if m.avatarShown() {
-		// The panel carries the header, hints and status.
-		return lipgloss.JoinVertical(lipgloss.Left, m.withAvatar(m.viewport.View()), activity, divider, input)
+	// No title line (greatproject #2754): the chat starts at the top, and the mode is on the status bar.
+	rows := []string{m.viewport.View()}
+	if m.drawerShown() {
+		rows = append(rows, m.renderDrawer())
 	}
-	return lipgloss.JoinVertical(lipgloss.Left,
-		m.renderHeader(),
-		m.viewport.View(),
-		activity,
+	rows = append(rows,
+		m.renderActivityRow(),
 		divider,
-		input,
+		m.renderInputArea(),
 		divider, // the box's bottom edge, keeping the text off the hints
 		statusStyle.Render(fitWidth(m.hints(), m.width)),
 		m.renderStatusBar(),
 	)
-}
-
-// renderHeader is the title line: the version and the permission mode, cut to the width. The model
-// is at the end of the status bar: a long name here pushed the mode off the screen.
-func (m Model) renderHeader() string {
-	return fitWidth(headerStyle.Render("Gordi "+appVersion)+modelTagStyle.Render("  "+m.modeLabel()), m.width)
+	return lipgloss.JoinVertical(lipgloss.Left, rows...)
 }
 
 // fitWidth is s cut to width columns, with an ellipsis; width 0 (not yet known) leaves it whole.
@@ -505,11 +497,17 @@ func (m Model) modeLabel() string {
 	return "⚡ " + mode.String()
 }
 
-// renderStatusBar is the bottom line: the context, the turn and the cache (hud.go), the background jobs,
-// voice, and last the provider and model, which the cut to the width takes first. The keys are on the
-// line above, and the session's name is in /status: with both here the line ran off a 200-column screen.
+// renderStatusBar is the bottom line: the permission mode first, where it can't be cut, then the context,
+// the turn and the cache (hud.go), the background jobs, voice, and last the provider and model, which the
+// cut to the width takes first. The keys are on the line above, and the session's name is in /status:
+// with both here the line ran off a 200-column screen.
 func (m Model) renderStatusBar() string {
-	parts := m.hudParts()
+	mode := modelTagStyle.Render(m.modeLabel())
+	if m.modeLabel() != permissions.ModeDefault.String() {
+		mode = warnStyle.Render(m.modeLabel())
+	}
+	parts := []string{mode}
+	parts = append(parts, m.hudParts()...)
 	if s := m.jobsText(); s != "" {
 		parts = append(parts, s)
 	}
@@ -517,7 +515,7 @@ func (m Model) renderStatusBar() string {
 		parts = append(parts, v)
 	}
 	parts = append(parts, fmt.Sprintf("[%s] %s", m.cfg.ProviderName, shortModel(m.cfg.Model)))
-	return statusStyle.Render(fitWidth(strings.Join(parts, "  │  "), m.width))
+	return fitWidth(parts[0]+statusStyle.Render("  │  "+strings.Join(parts[1:], "  │  ")), m.width)
 }
 
 // hints is the keys that do something now: the chat's, or a running turn's.
@@ -653,26 +651,26 @@ func rescroll(ta textarea.Model) textarea.Model {
 
 // viewportHeight is what's left for the chat after the fixed rows, at least 1.
 func (m Model) viewportHeight() int {
-	overhead := 6 + m.textarea.Height() // header, activity, divider, input, divider, hint, status
+	overhead := 5 + m.textarea.Height() // activity, divider, input, divider, hint, status
 	if m.completing() {
 		overhead++ // the completions' row under the input
 	}
-	if m.avatarShown() {
-		overhead -= 4 // the panel holds the header, hint and status; nothing under the input needs a rule
+	if m.drawerShown() {
+		overhead += drawerRows
 	}
 	return max(m.height-overhead, 1)
 }
 
 // initViewport makes the viewport at the first size.
 func (m Model) initViewport() Model {
-	m.viewport = viewport.New(m.chatWidth(), m.viewportHeight())
+	m.viewport = viewport.New(m.width, m.viewportHeight())
 	m.textarea.SetWidth(max(m.width-2, 10))
 	return m.refreshViewport() // wraps a resumed session's long lines
 }
 
 // resizeViewport fits the viewport and input to a new size.
 func (m Model) resizeViewport() Model {
-	m.viewport.Width = m.chatWidth()
+	m.viewport.Width = m.width
 	m.viewport.Height = m.viewportHeight()
 	m.textarea.SetWidth(max(m.width-2, 10))
 	return m.refreshViewport() // re-wraps at the new width

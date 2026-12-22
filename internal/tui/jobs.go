@@ -94,11 +94,3 @@ func toolLabel(name string, args map[string]any) string {
 	}
 	return name
 }
-
-// backgroundHint names Ctrl+B while a command runs.
-func (m Model) backgroundHint(tool string) string {
-	if tool != "bash" || m.jobs() == nil || !m.avatarShown() { // without the panel it's on the hint line
-		return ""
-	}
-	return " (Ctrl+B: background)"
-}

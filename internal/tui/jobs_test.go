@@ -129,7 +129,7 @@ func TestCtrlBSendsTheCommandToTheBackground(t *testing.T) {
 	m, client := jobModel(t, map[string]any{"command": "sleep 60"})
 	msgs := make(chan tea.Msg, 256)
 	next, cmd := m.submitText("wait for it")
-	m = pump(t, next.(Model), msgs, cmd, func(m Model) bool { return strings.Contains(m.activity, "Ctrl+B") })
+	m = pump(t, next.(Model), msgs, cmd, func(m Model) bool { return strings.Contains(m.activity, "Running") })
 	m = pump(t, m, msgs, nil, func(m Model) bool {
 		m.Update(tea.KeyMsg{Type: tea.KeyCtrlB})
 		return m.loop.Jobs.Running() == 1
@@ -161,7 +161,7 @@ func TestTypingOverACommandSendsItToTheBackground(t *testing.T) {
 	m, client := jobModel(t, map[string]any{"command": "sleep 60"})
 	msgs := make(chan tea.Msg, 256)
 	next, cmd := m.submitText("wait for it")
-	m = pump(t, next.(Model), msgs, cmd, func(m Model) bool { return strings.Contains(m.activity, "Ctrl+B") })
+	m = pump(t, next.(Model), msgs, cmd, func(m Model) bool { return strings.Contains(m.activity, "Running") })
 	time.Sleep(200 * time.Millisecond) // the command is announced just before it starts
 	m = typeText(m, "what's 17 times 23?")
 	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -201,7 +201,6 @@ func TestEscStopsAShellCommand(t *testing.T) {
 // The bottom line fits an ordinary window, with a job running and voice aside; the keys are on the line above.
 func TestBottomLinesFit(t *testing.T) {
 	m, _ := jobModel(t, nil)
-	m.panelHidden = true
 	m.cfg.ProviderName = "openai"
 	m.calls, m.inputTokens, m.cachedTokens, m.lastIn, m.lastCached = 53, 3400000, 3380000, 76000, 75900
 	m.gaugeSnap = runtime.ContextGauge{Tokens: 76000, CompactAt: 100000}
@@ -214,7 +213,7 @@ func TestBottomLinesFit(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	m.width = 100
-	want := "context 76k / 100k  │  this turn: 53 calls, 99% cached  │  1 job running  │  [openai] m"
+	want := "default  │  context 76k / 100k  │  this turn: 53 calls, 99% cached  │  1 job running  │  [openai] m"
 	if got := plain(m.renderStatusBar()); got != want {
 		t.Errorf("the status line\n got %q\nwant %q", got, want)
 	}
