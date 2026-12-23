@@ -28,6 +28,35 @@ func TestDefaultModeAsks(t *testing.T) {
 	}
 }
 
+// TestDefaultModeReads: in the default mode local reads run without asking, while anything that
+// changes a file, runs a command or reaches the network asks. A rule still holds over a read, and
+// plan mode still runs nothing.
+func TestDefaultModeReads(t *testing.T) {
+	m := NewManager(ModeDefault, nil)
+	reads := []string{"read_file", "glob", "grep"}
+	for _, tool := range reads {
+		if d := m.Check(tool, "internal/x.go"); d != DecisionAllow {
+			t.Errorf("%s: %v, want allow", tool, d)
+		}
+		if d := NewManager(ModePlan, nil).Check(tool, "internal/x.go"); d != DecisionDeny {
+			t.Errorf("%s in plan mode: %v, want deny", tool, d)
+		}
+	}
+	for _, tool := range []string{"write_file", "file_edit", "bash", "web_fetch", "web_search", "mcp__x__read"} {
+		if d := m.Check(tool, "x"); d != DecisionAsk {
+			t.Errorf("%s: %v, want ask", tool, d)
+		}
+	}
+	for _, want := range []Decision{DecisionAsk, DecisionDeny} {
+		ruled := NewManager(ModeDefault, &Ruleset{Rules: []Rule{{Tool: "*", Pattern: ".ssh", Decision: want}}})
+		for _, tool := range reads {
+			if d := ruled.Check(tool, "/home/u/.ssh/id"); d != want {
+				t.Errorf("%s under a rule: %v, want %v", tool, d, want)
+			}
+		}
+	}
+}
+
 // TestDenyRuleBeatsRememberedAllow: allowing bash for the session ("always") doesn't switch off
 // a rule that denies one kind of bash command; other bash still runs without asking.
 func TestDenyRuleBeatsRememberedAllow(t *testing.T) {

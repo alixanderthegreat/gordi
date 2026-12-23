@@ -149,7 +149,7 @@ func TestManager(t *testing.T) {
 	if d, r := check(m, "bash", "ls /tmp"); d != DecisionAllow || r != "" {
 		t.Errorf("remembered: %v %q", d, r)
 	}
-	if d := m.Check("read_file", "ls"); d != DecisionAsk {
+	if d := m.Check("write_file", "ls"); d != DecisionAsk {
 		t.Error("an answer for bash carried over to another tool")
 	}
 	m.Remember("bash", "rm x", DecisionDeny, ScopeAlways)

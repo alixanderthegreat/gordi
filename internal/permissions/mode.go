@@ -6,8 +6,8 @@ import "fmt"
 type PermissionMode int
 
 const (
-	ModeDefault           PermissionMode = iota // ask unless a rule or an earlier answer decides
-	ModeAcceptEdits                             // file reads and edits run; the rest as default
+	ModeDefault           PermissionMode = iota // file reads run; the rest asks unless a rule or an earlier answer decides
+	ModeAcceptEdits                             // file edits run too; the rest as default
 	ModeBypassPermissions                       // everything runs except what a rule denies or asks
 	ModePlan                                    // nothing runs
 )
