@@ -180,7 +180,7 @@ var helpCommands = []helpSection{
 		{"/compact", "summarise older history to free context"},
 		{"/session list|save|load", "saved sessions: save [name], load <name>"},
 		{"/jobs [stop N]", "commands running in the background"},
-		{"/help or ?", "this panel"},
+		{"/help", "this panel"},
 		{"/exit or /quit", "leave Gordi"},
 	}},
 }
@@ -204,7 +204,7 @@ var helpKeys = []helpSection{
 		{"PgUp / PgDn", "scroll the conversation"},
 		{"Ctrl+O", "every tool call in full"},
 		{"Ctrl+T", "the thinking in full"},
-		{"Ctrl+P", "show or hide the side panel"},
+		{"Ctrl+P", "open or close the drawer above the input"},
 		{"Ctrl+R", "record; the transcript lands in the input"},
 		{"Ctrl+Y", "copy the last answer's code (or the whole answer), unwrapped"},
 		{"Shift+right-click", "select text to copy"},
