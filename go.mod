@@ -10,8 +10,8 @@ require (
 	github.com/charmbracelet/glamour v1.0.0
 	github.com/charmbracelet/lipgloss v1.1.1-0.20250404203927-76690c660834
 	github.com/charmbracelet/x/ansi v0.11.6
-	github.com/chromedp/cdproto v0.160.12
-	github.com/chromedp/chromedp v0.21.1-0.20261205173030-b72f05e8eaaf
+	github.com/chromedp/cdproto v0.161.4
+	github.com/chromedp/chromedp v0.24.8
 	github.com/kyokomi/emoji/v2 v2.2.13
 	github.com/mattn/go-runewidth v0.0.19
 	github.com/rivo/uniseg v0.4.7
@@ -75,5 +75,3 @@ require (
 	golang.org/x/text v0.30.0 // indirect
 	google.golang.org/protobuf v1.33.0 // indirect
 )
-
-replace github.com/chromedp/chromedp => github.com/alixanderthegreat/chromedp v0.21.1-0.20261205173030-b72f05e8eaaf
