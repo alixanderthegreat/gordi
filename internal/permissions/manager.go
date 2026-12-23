@@ -2,10 +2,12 @@ package permissions
 
 import "sync"
 
+// readTools only read local files, so they run without asking in every mode but plan. A rule can
+// still ask or deny.
+var readTools = map[string]bool{"read_file": true, "glob": true, "grep": true}
+
 // editTools run without asking in accept-edits mode.
-var editTools = map[string]bool{
-	"read_file": true, "glob": true, "grep": true, "write_file": true, "file_edit": true,
-}
+var editTools = map[string]bool{"write_file": true, "file_edit": true}
 
 // ownTools act only on what a call already allowed started, so they run without asking.
 var ownTools = map[string]bool{"jobs": true}
@@ -58,7 +60,7 @@ func (m *Manager) CheckRule(tool, input string) (Decision, *Rule) {
 	if r != nil {
 		return DecisionAllow, r
 	}
-	if ownTools[tool] || m.Mode == ModeAcceptEdits && editTools[tool] {
+	if ownTools[tool] || readTools[tool] || m.Mode == ModeAcceptEdits && editTools[tool] {
 		return DecisionAllow, nil
 	}
 	return DecisionAsk, nil

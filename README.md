@@ -121,13 +121,14 @@ The commands:
 
 ## Permissions
 
-A call that changes something asks first, unless the mode or a rule says otherwise:
+A call that changes something or leaves the machine asks first, unless the mode or a rule says
+otherwise:
 
 | Mode | Behaviour |
 |---|---|
-| `default` | asks before edits and commands |
-| `accept-edits` | edits go ahead; commands still ask |
-| `bypass` | nothing asks |
+| `default` | reading and searching local files goes ahead; edits, commands, the web and MCP tools ask |
+| `accept-edits` | edits go ahead too; the rest still asks |
+| `bypass` | nothing asks, unless a rule says to |
 | `plan` | nothing runs; Gordi says what it would do |
 
 Rules in `~/.config/gordi/settings.json` and a project's `.gordi/settings.json` allow, deny or
