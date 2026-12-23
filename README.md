@@ -29,7 +29,8 @@ catch that in code, before it reaches you:
 
 ## Install
 
-Gordi needs Go 1.24 or newer.
+Gordi needs Go 1.27 or newer. An older Go (1.21 on) fetches that toolchain itself, unless
+`GOTOOLCHAIN=local` stops it.
 
 ```sh
 go install github.com/alixanderthegreat/gordi/cmd/gordi@latest
@@ -72,6 +73,9 @@ For a hosted API, set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or run `gordi` an
 | `compress_output` | run commands through [rtk](https://github.com/rtk-ai/rtk) when it knows them, so the model reads a summary |
 | `answer_tools` | tools whose results are answers to read whole, not cut to a line |
 | `telemetry_url` | a server to send usage events to (counts, durations, tool names; never prompts or replies); nothing is sent when unset |
+| `recall` | put the library's hits for each message ahead of it; off unless `true` (see [Network](#network)) |
+| `library_url` | the library that recall and `?` search; unset, `base_url`'s host with `/library` |
+| `library_cli` | the library's command-line client, which `+` and `-` run; unset, `library` when it's on `PATH` |
 | `mcp_servers` | MCP servers to connect: `name`, `transport` (`stdio`, or `http` for plain HTTP JSON-RPC; `sse` is read as `http`), `command`/`args` or `url`, `env` |
 
 Instructions go in `GORDI.md` files: the machine's in `~/.config/gordi/GORDI.md`, then each
@@ -90,19 +94,35 @@ gordi -prompt "fix the failing test in ./parser"   # one prompt, printed, then e
 gordi -session <id>                # resume a session
 ```
 
-In the UI:
+In the UI, a line's first character says where it goes:
+
+| Starts with | Goes to |
+|---|---|
+| nothing, or `>` | the model |
+| `?` | a search of the library, with no model call; the hits go with your next message |
+| `@` | a web search, the same way; the query leaves your machine |
+| `!` | the shell; the output goes to the model at once, and the model replies |
+| `/` | a Gordi command, listed below |
+| `.` | the conversation, as your words, with no model call; your next message carries it (`./` and `..` are plain text) |
+| `+` | the library, as a note, or as a file when it names a `.md` or `.txt` |
+| `*` | a private note, in Gordi's journal only |
+| `-` | takes a note out, by name or title: a private one first, else the library's |
+
+To send the model a message that starts with one of these, such as a `- ` list, put `>` first.
+
+The keys:
 
 - **Enter** sends; **Alt+Enter** adds a new line; **Ctrl+U** clears the input.
 - A message typed while Gordi works goes to it at its next step.
 - **Ctrl+O** shows every tool call in full; edits are shown as diffs.
-- **Ctrl+P** shows or hides the side panel.
+- **Ctrl+T** shows the model's thinking in full.
+- **Ctrl+Y** copies the last answer's code blocks, or the whole answer when it has none.
+- **Ctrl+P** opens or closes the drawer above the input.
 - **Shift+Tab** cycles the permission mode.
 - **Tab**, on an empty input, takes the suggested next message (with `suggest_next`).
 - `:name:` types an emoji; after `:` and two letters, matches show to pick from.
 - **Ctrl+R** records a spoken message, and replies can be spoken back.
 - **Esc** stops the turn, or stops the speech.
-- `!command` runs a shell command yourself; its output goes to the model at once, and the model
-  replies.
 - A path to an image in your message attaches the image.
 
 The commands:
@@ -113,6 +133,8 @@ The commands:
 | `/login` | sign in to Anthropic or OpenAI with an API key |
 | `/model`, `/config`, `/theme`, `/voice` | change settings for the session |
 | `/status`, `/cost`, `/card` | what the session is using, and what its prompt holds |
+| `/brain` | what Gordi knows |
+| `/jobs`, `/jobs stop N` | list the background commands, or stop one |
 | `/clear`, `/compact` | start over, or summarize the history now |
 | `/session list\|save\|load` | saved sessions (`/session-list` is short for `/session list`) |
 | `/mcp` | connect, add or remove MCP servers |
@@ -152,7 +174,8 @@ code.
 
 ## Network
 
-Gordi reaches only what you configure, and the tools the model calls:
+Gordi reaches what you configure, what the model's tools call, and, for a `?` search, the Gitea
+you're logged in to with `tea`:
 
 - **Models**: the endpoint in `base_url`, or Anthropic's or OpenAI's API.
 - **web_search**: DuckDuckGo, with no key; Brave's search API instead when `BRAVE_API_KEY` is
@@ -164,10 +187,17 @@ Gordi reaches only what you configure, and the tools the model calls:
   requests may not reach loopback or private addresses unless the URL you fetched is on that host.
   The model gets the page's main text in parts, with the page's script URLs; `raw` returns a body as
   served.
+- **Search**: a line starting with `?` goes to the library service, at the same address as recall
+  but whether or not recall is on. When there is such an address and `~/.config/tea/config.yml`
+  has a default login, the query also goes to that Gitea's issue search, with that login's token.
+  It only reads. A line starting with `@` goes to the web search above.
+- **Notes**: `+` and `-` run the library's client (`library_cli`), which reaches whatever it is set
+  up to. A private note (`*`) never goes to the library, but a `?` search that finds it sends it to
+  the model with your next message.
 - **Telemetry**: off unless `telemetry_url` is set; then counts, durations and tool names go
   to its `/events`, never prompts or replies. `GORDI_TELEMETRY=off` turns it off regardless.
 - **Voice**: recordings and the text to speak go to the configured endpoint's audio API.
-- **Recall**: off unless `"recall": true` is in `config.json`. `GORDI_RECALL=1` or `0` overrides it
+- **Recall**, the automatic lookup: off unless `"recall": true` is in `config.json`. `GORDI_RECALL=1` or `0` overrides it
   for one session. Each message you send then goes, as a search query, to a library service
   (`library_url` or `GORDI_LIBRARY_URL`, else `base_url`'s host with `/library`). Its hits, meaning
   code in this repository and what was said in past sessions, are put ahead of the message as
