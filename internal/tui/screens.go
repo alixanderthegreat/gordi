@@ -207,7 +207,8 @@ var helpKeys = []helpSection{
 		{"Ctrl+P", "open or close the drawer above the input"},
 		{"Ctrl+R", "record; the transcript lands in the input"},
 		{"Ctrl+Y", "copy the last answer's code (or the whole answer), unwrapped"},
-		{"Shift+right-click", "select text to copy"},
+		{"Shift+drag", "select; Shift+right-click copies"},
+		{"Ctrl+V", "paste text, or a picture"},
 		{"Ctrl+C", "exit"},
 	}},
 }

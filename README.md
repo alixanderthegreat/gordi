@@ -119,6 +119,8 @@ The keys:
 - **Ctrl+O** shows every tool call in full; edits are shown as diffs.
 - **Ctrl+T** shows the model's thinking in full.
 - **Ctrl+Y** copies the last answer's code blocks, or the whole answer when it has none.
+- **Ctrl+V** pastes text, or a picture you copied (Linux, with `xclip` or `wl-paste`). A long paste shows as one line and is
+  sent whole.
 - **Ctrl+P** opens or closes the drawer above the input.
 - **Shift+Tab** cycles the permission mode.
 - **Tab**, on an empty input, takes the suggested next message (with `suggest_next`).

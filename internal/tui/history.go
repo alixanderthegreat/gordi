@@ -118,6 +118,9 @@ func (h *inputHistory) appendToFile(s string) {
 	}
 	defer f.Close()
 	b, _ := json.Marshal(s)
+	if len(b) >= maxHistoryLine {
+		return // a line loading can't read would hide every one after it
+	}
 	f.Write(append(b, '\n'))
 }
 
