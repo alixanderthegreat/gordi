@@ -129,7 +129,7 @@ func TestCtrlBSendsTheCommandToTheBackground(t *testing.T) {
 	m, client := jobModel(t, map[string]any{"command": "sleep 60"})
 	msgs := make(chan tea.Msg, 256)
 	next, cmd := m.submitText("wait for it")
-	m = pump(t, next.(Model), msgs, cmd, func(m Model) bool { return strings.Contains(m.activity, "Running") })
+	m = pump(t, next.(Model), msgs, cmd, func(m Model) bool { return strings.Contains(m.act.text, "Running") })
 	m = pump(t, m, msgs, nil, func(m Model) bool {
 		m.Update(tea.KeyMsg{Type: tea.KeyCtrlB})
 		return m.loop.Jobs.Running() == 1
@@ -161,7 +161,7 @@ func TestTypingOverACommandSendsItToTheBackground(t *testing.T) {
 	m, client := jobModel(t, map[string]any{"command": "sleep 60"})
 	msgs := make(chan tea.Msg, 256)
 	next, cmd := m.submitText("wait for it")
-	m = pump(t, next.(Model), msgs, cmd, func(m Model) bool { return strings.Contains(m.activity, "Running") })
+	m = pump(t, next.(Model), msgs, cmd, func(m Model) bool { return strings.Contains(m.act.text, "Running") })
 	time.Sleep(200 * time.Millisecond) // the command is announced just before it starts
 	m = typeText(m, "what's 17 times 23?")
 	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -193,8 +193,8 @@ func TestEscStopsAShellCommand(t *testing.T) {
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	began := time.Now()
 	m = pump(t, next.(Model), msgs, cmd, func(m Model) bool { return m.state == stateInput })
-	if time.Since(began) > 2*time.Second || len(client.sent()) != 0 || m.turnCancelled {
-		t.Errorf("stopped after %s, %d requests, cancelled still %v", time.Since(began), len(client.sent()), m.turnCancelled)
+	if time.Since(began) > 2*time.Second || len(client.sent()) != 0 || m.turn.cancelled {
+		t.Errorf("stopped after %s, %d requests, cancelled still %v", time.Since(began), len(client.sent()), m.turn.cancelled)
 	}
 }
 
@@ -202,7 +202,7 @@ func TestEscStopsAShellCommand(t *testing.T) {
 func TestBottomLinesFit(t *testing.T) {
 	m, _ := jobModel(t, nil)
 	m.cfg.ProviderName = "openai"
-	m.calls, m.inputTokens, m.cachedTokens, m.lastIn, m.lastCached = 53, 3400000, 3380000, 76000, 75900
+	m.counts.calls, m.counts.in, m.counts.cached, m.counts.lastIn, m.counts.lastCached = 53, 3400000, 3380000, 76000, 75900
 	m.gaugeSnap = runtime.ContextGauge{Tokens: 76000, CompactAt: 100000}
 	m.state = stateBusy
 	go tools.ExecuteBash(t.Context(), map[string]any{"command": "sleep 60"}, m.loop.Jobs)

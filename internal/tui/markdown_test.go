@@ -28,7 +28,7 @@ func TestStreamedTextRenderedInPlace(t *testing.T) {
 	if !strings.HasPrefix(plain, "BEFORE") || strings.Contains(plain, "**") || !strings.Contains(plain, "bold") || !strings.Contains(plain, "◆ bash: ls") {
 		t.Errorf("after the tool call, streamBuf = %q", plain)
 	}
-	if m.mdOpen {
+	if m.block.open {
 		t.Errorf("the block should be closed after the tool call")
 	}
 }

@@ -19,9 +19,8 @@ func (m Model) startShellCommand(command string) (tea.Model, tea.Cmd) {
 	}
 	m.viewBuf += userLabelStyle.Render("!") + " " + command + "\n\n"
 	m.state = stateBusy
-	m.hasStreamContent = false
 	ctx, cancel := context.WithCancel(context.Background())
-	m.streamCancel, m.turnCancelled = cancel, false // Esc stops it
+	m.turn = runningTurn{cancel: cancel} // Esc stops it
 	m = m.setActivity("Running "+truncate(command, 40)+"…", true)
 	m = m.refreshViewport()
 	return m, tea.Batch(m.spinner.Tick, runShellCommand(ctx, command, m.jobs()))

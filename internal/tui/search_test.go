@@ -110,9 +110,9 @@ func TestChatMarkSends(t *testing.T) {
 	if m = next.(Model); m.state != stateBusy || !strings.Contains(plain(m.md.Expand(m.viewBuf, 120, false)), "hello there") {
 		t.Errorf("> message: state %v, view %q", m.state, plain(m.md.Expand(m.viewBuf, 120, false)))
 	}
-	if m.streamCancel != nil {
-		m.streamCancel()
-		for range m.streamChan {
+	if m.turn.cancel != nil {
+		m.turn.cancel()
+		for range m.turn.events {
 		}
 	}
 }

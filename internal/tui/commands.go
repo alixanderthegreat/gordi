@@ -48,14 +48,14 @@ func (m Model) handleSlashCommand(cmd string) (tea.Model, tea.Cmd) {
 
 	case "/login":
 		m.state = stateLoginProvider
-		m.loginCursor = 0
+		m.login.cursor = 0
 		return m, nil
 
 	case "/clear":
 		m.loop.ClearSession()
 		m.viewBuf = renderBlock(statusStyle, "Session cleared.")
 		m.streamBuf = ""
-		m = m.clearTurnCounts()
+		m.counts = turnCounts{}
 		m.gaugeSnap = m.loop.Gauge()
 		return m.refreshViewport(), nil
 
@@ -168,9 +168,9 @@ func (m Model) handleStatus() (tea.Model, tea.Cmd) {
 		fmt.Fprintf(&b, "; compacts at %s", formatNum(g.CompactAt))
 	}
 	fmt.Fprintf(&b, " (window %s, less %s kept for the reply)\n", formatNum(g.Window), formatNum(m.cfg.MaxTokens))
-	if m.calls > 0 {
+	if m.counts.calls > 0 {
 		fmt.Fprintf(&b, "Last turn      : %s requests read %s tokens (%s from the cache), wrote %s\n",
-			formatNum(m.calls), formatNum(m.inputTokens), formatNum(m.cachedTokens), formatNum(m.outputTokens))
+			formatNum(m.counts.calls), formatNum(m.counts.in), formatNum(m.counts.cached), formatNum(m.counts.out))
 	}
 	if g.Idle > 0 {
 		cache := "likely warm"

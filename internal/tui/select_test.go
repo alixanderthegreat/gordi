@@ -182,7 +182,7 @@ func TestDragInTheToolCalls(t *testing.T) {
 	m, got := mouseModel(t, "chat", 60, 20)
 	m = m.recordToolStart("bash", map[string]any{"command": "ls"}).recordToolDone("bash", "alpha\nbeta")
 	m = m.openDetails(detailTools)
-	m.detailVP.GotoTop()
+	m.detail.vp.GotoTop()
 	for y, r := range strings.Split(ansi.Strip(m.View()), "\n") {
 		if strings.Contains(r, "alpha") {
 			m = drag(m, 0, y, 59, y+1)

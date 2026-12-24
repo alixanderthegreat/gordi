@@ -60,6 +60,12 @@ type (
 	noticeOverMsg struct{ n int }
 )
 
+// copyNotice is the word on what the mouse just copied; n tells its own end from an earlier one's.
+type copyNotice struct {
+	text string
+	n    int
+}
+
 // noticeFor is how long the word on what was selected stays.
 const noticeFor = 3 * time.Second
 
@@ -82,14 +88,14 @@ func (m Model) onSelected(msg selectedMsg) (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case msg.err != nil:
-		m.notice = "Couldn't copy: " + msg.err.Error()
+		m.notice.text = "Couldn't copy: " + msg.err.Error()
 	case msg.asked:
-		m.notice = "Asked the terminal to copy " + size
+		m.notice.text = "Asked the terminal to copy " + size
 	default:
-		m.notice = "Copied " + size
+		m.notice.text = "Copied " + size
 	}
-	m.noticeN++
-	n := m.noticeN
+	m.notice.n++
+	n := m.notice.n
 	return m, tea.Tick(noticeFor, func(time.Time) tea.Msg { return noticeOverMsg{n} })
 }
 

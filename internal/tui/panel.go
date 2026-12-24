@@ -30,17 +30,17 @@ func (m Model) panelInfo() []string {
 				lines = append(lines, warnStyle.Render("idle "+shortDuration(g.Idle)+": cold"))
 			}
 		}
-		if m.calls > 0 {
+		if m.counts.calls > 0 {
 			label := "last turn"
 			if m.state == stateBusy {
 				label = "this turn"
 			}
-			lines = append(lines, statusStyle.Render(label+": "+plural(m.calls, "call")))
-			lines = append(lines, statusStyle.Render(" read "+shortCount(m.inputTokens)))
-			if m.inputTokens > 0 && m.cachedTokens > 0 {
-				lines = append(lines, statusStyle.Render(fmt.Sprintf("  %d%% from cache", m.cachedTokens*100/m.inputTokens)))
+			lines = append(lines, statusStyle.Render(label+": "+plural(m.counts.calls, "call")))
+			lines = append(lines, statusStyle.Render(" read "+shortCount(m.counts.in)))
+			if m.counts.in > 0 && m.counts.cached > 0 {
+				lines = append(lines, statusStyle.Render(fmt.Sprintf("  %d%% from cache", m.counts.cached*100/m.counts.in)))
 			}
-			lines = append(lines, statusStyle.Render(" wrote "+shortCount(m.outputTokens)))
+			lines = append(lines, statusStyle.Render(" wrote "+shortCount(m.counts.out)))
 		}
 		if id := m.loop.Session.ID; id != "" {
 			lines = append(lines, statusStyle.Render("session …"+id[max(len(id)-6, 0):]))

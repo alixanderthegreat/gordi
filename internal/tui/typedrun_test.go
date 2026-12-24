@@ -44,8 +44,8 @@ func TestAWordAnswersNothing(t *testing.T) {
 	m.state = stateInput
 	m.tools = []toolEntry{{name: "bash", done: true, result: strings.Repeat("row\n", 90)}}
 	m = m.openDetails(detailTools)
-	m.detailVP.GotoTop()
-	if m = typeRun(m, "end"); m.detailVP.YOffset != 0 {
+	m.detail.vp.GotoTop()
+	if m = typeRun(m, "end"); m.detail.vp.YOffset != 0 {
 		t.Error("the word moved the view as the key does")
 	}
 }

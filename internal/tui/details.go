@@ -28,6 +28,13 @@ const (
 	detailThinking            // Ctrl+T: every thinking block
 )
 
+// detailView is the full-screen view open over the chat, if any.
+type detailView struct {
+	kind detailKind
+	vp   viewport.Model
+	text string // what vp shows
+}
+
 // detailKey is the key that opens (and closes) each view.
 var detailKey = map[detailKind]string{detailTools: "ctrl+o", detailThinking: "ctrl+t"}
 
@@ -39,11 +46,11 @@ func (m Model) recordThinking(text string) Model {
 	}
 	m.thinking = true
 	m.thoughts[len(m.thoughts)-1] += text
-	if m.details == detailThinking {
-		follow := m.detailVP.AtBottom()
+	if m.detail.kind == detailThinking {
+		follow := m.detail.vp.AtBottom()
 		m = m.setDetailText()
 		if follow {
-			m.detailVP.GotoBottom()
+			m.detail.vp.GotoBottom()
 		}
 	}
 	return m
@@ -64,7 +71,7 @@ func renderThoughts(thoughts []string) string {
 // detailContent is the open view's text, wrapped to the width.
 func (m Model) detailContent() string {
 	text := renderToolLog(m.tools)
-	if m.details == detailThinking {
+	if m.detail.kind == detailThinking {
 		text = renderThoughts(m.thoughts)
 	}
 	return typeset.WrapMarked(text, max(m.width, 20))
@@ -73,9 +80,9 @@ func (m Model) detailContent() string {
 // setDetailText puts the open view's text in its viewport.
 func (m Model) setDetailText() Model {
 	text := m.detailContent()
-	m = m.keepSelection(m.detailText, text)
-	m.detailText = text
-	m.detailVP.SetContent(text)
+	m = m.keepSelection(m.detail.text, text)
+	m.detail.text = text
+	m.detail.vp.SetContent(text)
 	return m
 }
 
@@ -154,11 +161,10 @@ func toolsFromHistory(messages []api.Message) []toolEntry {
 
 // openDetails shows a view (the tool calls or the thinking), scrolled to the latest.
 func (m Model) openDetails(kind detailKind) Model {
-	m.details = kind
-	m.detailVP = viewport.New(m.width, max(m.height-2, 1))
-	m.sel, m.detailText = selection{ticking: m.sel.ticking}, ""
+	m.detail = detailView{kind: kind, vp: viewport.New(m.width, max(m.height-2, 1))}
+	m.sel = selection{ticking: m.sel.ticking}
 	m = m.setDetailText()
-	m.detailVP.GotoBottom()
+	m.detail.vp.GotoBottom()
 	return m
 }
 
@@ -167,39 +173,39 @@ func (m Model) openDetails(kind detailKind) Model {
 func (m Model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	for kind, k := range detailKey {
-		if key == k && kind != m.details {
+		if key == k && kind != m.detail.kind {
 			return m.openDetails(kind), nil
 		}
 	}
 	switch key {
-	case "esc", "q", detailKey[m.details]:
-		m.details, m.detailText = noDetails, ""
+	case "esc", "q", detailKey[m.detail.kind]:
+		m.detail = detailView{}
 		return m, nil
 	case "ctrl+c":
 		return m, tea.Quit
 	case "home", "g":
-		m.detailVP.GotoTop()
+		m.detail.vp.GotoTop()
 		return m, nil
 	case "end", "G":
-		m.detailVP.GotoBottom()
+		m.detail.vp.GotoBottom()
 		return m, nil
 	}
 	var cmd tea.Cmd
-	m.detailVP, cmd = m.detailVP.Update(msg)
+	m.detail.vp, cmd = m.detail.vp.Update(msg)
 	return m, cmd
 }
 
 func (m Model) viewDetails() string {
 	title := headerStyle.Render("Tool calls") + statusStyle.Render(fmt.Sprintf("  %d this session  │  ↑↓ PgUp/PgDn scroll  │  Ctrl+T thinking  │  Esc closes", len(m.tools)))
-	if m.details == detailThinking {
+	if m.detail.kind == detailThinking {
 		title = headerStyle.Render("Thinking") + statusStyle.Render(fmt.Sprintf("  %d this run  │  ↑↓ PgUp/PgDn scroll  │  Ctrl+O tool calls  │  Esc closes", len(m.thoughts)))
 	}
 	title = fitWidth(title, m.width)
-	foot := fmt.Sprintf("%3.f%%", m.detailVP.ScrollPercent()*100)
-	if m.notice != "" {
-		foot = fitWidth(foot+"  "+m.notice, m.width)
+	foot := fmt.Sprintf("%3.f%%", m.detail.vp.ScrollPercent()*100)
+	if m.notice.text != "" {
+		foot = fitWidth(foot+"  "+m.notice.text, m.width)
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, title, m.showSelection(m.detailVP.View(), m.detailVP), statusStyle.Render(foot))
+	return lipgloss.JoinVertical(lipgloss.Left, title, m.showSelection(m.detail.vp.View(), m.detail.vp), statusStyle.Render(foot))
 }
 
 // renderToolLog is every call in full: each argument, then the whole result.

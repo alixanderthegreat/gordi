@@ -55,9 +55,9 @@ func TestSlashBasics(t *testing.T) {
 	if m.state != stateHelp {
 		t.Error("/help")
 	}
-	m.state, m.loginCursor = stateInput, 3
+	m.state, m.login.cursor = stateInput, 3
 	m, _, _ = slash(t, m, "/login")
-	if m.state != stateLoginProvider || m.loginCursor != 0 {
+	if m.state != stateLoginProvider || m.login.cursor != 0 {
 		t.Error("/login")
 	}
 	m.state = stateInput
@@ -90,10 +90,10 @@ func TestSlashBasics(t *testing.T) {
 	}
 
 	m.loop.Session.Messages = []api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: "x"}}}}
-	m.inputTokens, m.outputTokens, m.cachedTokens, m.calls, m.streamBuf = 5, 6, 7, 8, "partial"
+	m.counts.in, m.counts.out, m.counts.cached, m.counts.calls, m.streamBuf = 5, 6, 7, 8, "partial"
 	m.viewBuf = "old stuff"
 	m, _, _ = slash(t, m, "/clear")
-	if got := ansi.Strip(m.viewBuf); strings.TrimSpace(got) != "Session cleared." || m.streamBuf != "" || m.inputTokens+m.outputTokens+m.cachedTokens+m.calls != 0 || len(m.loop.Session.Messages) != 0 {
+	if got := ansi.Strip(m.viewBuf); strings.TrimSpace(got) != "Session cleared." || m.streamBuf != "" || m.counts.in+m.counts.out+m.counts.cached+m.counts.calls != 0 || len(m.loop.Session.Messages) != 0 {
 		t.Errorf("/clear: %q", got)
 	}
 
@@ -139,7 +139,7 @@ func TestSessionCommands(t *testing.T) {
 
 func TestStatusInitCost(t *testing.T) {
 	m := cmdModel(t)
-	m.inputTokens, m.cachedTokens, m.outputTokens, m.calls = 16974, 16801, 1234, 3
+	m.counts.in, m.counts.cached, m.counts.out, m.counts.calls = 16974, 16801, 1234, 3
 	_, _, out := slash(t, m, "/status")
 	for _, want := range []string{"Provider       : openai\n", "Model          : m\n", "Permission mode: default\n", "Session ID     : session-", "Messages       : 0\n", "Context        : 0 tokens of history (window 32,768, less 100 kept for the reply)\n", "Last turn      : 3 requests read 16,974 tokens (16,801 from the cache), wrote 1,234\n"} {
 		if !strings.Contains(out, want) {

@@ -19,6 +19,15 @@ import (
 // box in the bottom-left corner fed a 300-character summary, so a long command was cut twice over
 // and an edit showed only its path.
 
+// permQuestion is the call waiting to be allowed.
+type permQuestion struct {
+	tool   string
+	input  string // the call's summary, for one with no args
+	args   map[string]any
+	scroll int
+	reply  chan runtime.PermDecision
+}
+
 // permMinConversation is how much of the conversation stays in view above the box.
 const permMinConversation = 3
 
@@ -47,44 +56,44 @@ func (m Model) permBodyLines() []string {
 		}
 	}
 	str := func(key string) (string, bool) {
-		v, ok := m.permArgs[key].(string)
+		v, ok := m.perm.args[key].(string)
 		return v, ok
 	}
 
 	switch command, isBash := str("command"); {
-	case m.permArgs == nil:
-		add(nil, "", m.permToolInput)
-	case m.permToolName == "bash" && isBash:
+	case m.perm.args == nil:
+		add(nil, "", m.perm.input)
+	case m.perm.tool == "bash" && isBash:
 		add(nil, "", command)
-		if why := callWhy(m.permToolName, m.permArgs); why != "" { // under the command: that is what is allowed
+		if why := callWhy(m.perm.tool, m.perm.args); why != "" { // under the command: that is what is allowed
 			add(&statusStyle, "", "\nWhy, says Gordi: "+why)
 		}
-	case m.permToolName == "file_edit":
+	case m.perm.tool == "file_edit":
 		path, _ := str("file_path")
 		add(&userLabelStyle, "", path)
-		if all, _ := m.permArgs["replace_all"].(bool); all {
+		if all, _ := m.perm.args["replace_all"].(bool); all {
 			add(&statusStyle, "", "(every occurrence)")
 		}
 		old, _ := str("old_string")
 		updated, _ := str("new_string")
 		add(&errorStyle, "- ", old)
 		add(&toolDoneStyle, "+ ", updated)
-	case m.permToolName == "write_file":
+	case m.perm.tool == "write_file":
 		path, _ := str("path")
 		content, _ := str("content")
 		add(&userLabelStyle, "", path)
 		add(&statusStyle, "", fmt.Sprintf("%d lines:", strings.Count(strings.TrimRight(content, "\n"), "\n")+1))
 		add(nil, "", content)
 	default:
-		keys := make([]string, 0, len(m.permArgs))
-		for k := range m.permArgs {
+		keys := make([]string, 0, len(m.perm.args))
+		for k := range m.perm.args {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			v, ok := m.permArgs[k].(string)
+			v, ok := m.perm.args[k].(string)
 			if !ok {
-				raw, _ := json.Marshal(m.permArgs[k])
+				raw, _ := json.Marshal(m.perm.args[k])
 				v = string(raw)
 			}
 			add(nil, k+": ", v)
@@ -110,17 +119,17 @@ func (m Model) permLayout() (lines []string, shown int, overflow bool) {
 // permScrollBy moves the body by n lines, kept in range.
 func (m Model) permScrollBy(n int) Model {
 	lines, shown, _ := m.permLayout()
-	m.permScroll = min(max(m.permScroll+n, 0), max(len(lines)-shown, 0))
+	m.perm.scroll = min(max(m.perm.scroll+n, 0), max(len(lines)-shown, 0))
 	return m
 }
 
 func (m Model) viewPermission() string {
 	lines, shown, overflow := m.permLayout()
-	top := min(m.permScroll, max(len(lines)-shown, 0))
+	top := min(m.perm.scroll, max(len(lines)-shown, 0))
 	body := lines[top : top+shown]
 
 	parts := []string{
-		headerStyle.Render("Allow ") + userLabelStyle.Render(toolLabel(m.permToolName, m.permArgs)) + headerStyle.Render("?"),
+		headerStyle.Render("Allow ") + userLabelStyle.Render(toolLabel(m.perm.tool, m.perm.args)) + headerStyle.Render("?"),
 		"",
 	}
 	parts = append(parts, body...)
@@ -148,11 +157,11 @@ func (m Model) viewPermissionOverlay() string {
 // permCovers says what "always" would allow for the rest of the session: for bash the kinds
 // of command in this one, not every bash command.
 func (m Model) permCovers() string {
-	return permissions.Covers(m.permToolName, runtime.RuleInput(m.permArgs))
+	return permissions.Covers(m.perm.tool, runtime.RuleInput(m.perm.args))
 }
 
 // permAlwaysOffered is whether this call can be remembered at all.
 func (m Model) permAlwaysOffered() bool {
-	kinds, _ := permissions.Kinds(m.permToolName, runtime.RuleInput(m.permArgs))
+	kinds, _ := permissions.Kinds(m.perm.tool, runtime.RuleInput(m.perm.args))
 	return kinds != nil
 }

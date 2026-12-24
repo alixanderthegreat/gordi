@@ -27,24 +27,31 @@ func contextText(g runtime.ContextGauge) string {
 	return "context " + shortCount(g.Tokens) + " / " + shortCount(g.Window)
 }
 
-// turnText is what the turn's requests did: "412 calls read 10.0M (98% cached), wrote 48k".
-func (m Model) turnText() string {
-	calls := plural(m.calls, "call")
-	s := fmt.Sprintf("%s read %s", calls, shortCount(m.inputTokens))
-	if m.cachedTokens > 0 && m.inputTokens > 0 {
-		s += fmt.Sprintf(" (%d%% cached)", m.cachedTokens*100/m.inputTokens)
-	}
-	return s + ", wrote " + shortCount(m.outputTokens)
+// turnCounts is what a turn's requests have used: sums over them, how many there were, and the latest one's
+// own prompt and cache hit. A new turn starts from none, and so does a cleared session.
+type turnCounts struct {
+	in, out, cached    int
+	calls              int
+	lastIn, lastCached int
 }
 
-// turnShort is the turn in the status bar: "53 calls, 99% cached", and "last call cold" while the
-// latest request read its whole prompt. The tokens are on the turn's closing line and in /status.
-func (m Model) turnShort() string {
-	s := plural(m.calls, "call")
-	if m.cachedTokens > 0 && m.inputTokens > 0 {
-		s += fmt.Sprintf(", %d%% cached", m.cachedTokens*100/m.inputTokens)
+// text is what the turn's requests did: "412 calls read 10.0M (98% cached), wrote 48k".
+func (c turnCounts) text() string {
+	s := fmt.Sprintf("%s read %s", plural(c.calls, "call"), shortCount(c.in))
+	if c.cached > 0 && c.in > 0 {
+		s += fmt.Sprintf(" (%d%% cached)", c.cached*100/c.in)
 	}
-	if m.state == stateBusy && m.calls > 1 && m.lastIn > 0 && m.lastCached <= 0 {
+	return s + ", wrote " + shortCount(c.out)
+}
+
+// short is the turn in the status bar: "53 calls, 99% cached", and "last call cold" while the latest request
+// of a running turn read its whole prompt. The tokens are on the turn's closing line and in /status.
+func (c turnCounts) short(running bool) string {
+	s := plural(c.calls, "call")
+	if c.cached > 0 && c.in > 0 {
+		s += fmt.Sprintf(", %d%% cached", c.cached*100/c.in)
+	}
+	if running && c.calls > 1 && c.lastIn > 0 && c.lastCached <= 0 {
 		s += ", last call cold"
 	}
 	return s
@@ -82,13 +89,6 @@ func plural(n int, word string) string {
 	return fmt.Sprintf("%d %ss", n, word)
 }
 
-// clearTurnCounts drops the turn's counts: a new turn starts at zero, and so does a cleared session.
-func (m Model) clearTurnCounts() Model {
-	m.inputTokens, m.outputTokens, m.cachedTokens = 0, 0, 0
-	m.calls, m.lastIn, m.lastCached = 0, 0, 0
-	return m
-}
-
 // gauge is the context gauge as last taken, aged to now. View runs while a turn changes the loop on
 // its own goroutine, so it never reads the loop itself: the runtime sends a gauge with each request's
 // counts, and the TUI takes one between turns (start, /clear, /session load, /compact).
@@ -104,11 +104,11 @@ func (m Model) hudParts() []string {
 	if g.Tokens > 0 {
 		parts = append(parts, contextText(g))
 	}
-	if m.calls > 0 {
+	if m.counts.calls > 0 {
 		if m.state == stateBusy {
-			parts = append(parts, "this turn: "+m.turnShort())
+			parts = append(parts, "this turn: "+m.counts.short(true))
 		} else {
-			parts = append(parts, "last turn: "+m.turnShort())
+			parts = append(parts, "last turn: "+m.counts.short(false))
 		}
 	}
 	if m.state != stateBusy {

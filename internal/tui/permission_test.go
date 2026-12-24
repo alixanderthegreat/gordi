@@ -16,8 +16,8 @@ func TestPermissionShowsItAll(t *testing.T) {
 	m := voiceModel("off")
 	m.width, m.height = 80, 24
 	m.viewport = viewport.New(80, 16)
-	m.permToolName = "bash"
-	m.permToolInput = "cd /tmp/proj/cmd/report-builder-tool && git push -u origin main && echo THE-END"
+	m.perm.tool = "bash"
+	m.perm.input = "cd /tmp/proj/cmd/report-builder-tool && git push -u origin main && echo THE-END"
 	view := m.viewPermissionOverlay()
 	plain := strings.Join(strings.Fields(ansi.Strip(view)), " ")
 	if !strings.Contains(plain, "THE-END") {
@@ -34,7 +34,7 @@ func permModel(w, h int, name string, args map[string]any) Model {
 	m.width, m.height = w, h
 	m.viewport = viewport.New(w, h-8)
 	m.viewport.SetContent(strings.Repeat("conversation\n", 50))
-	m.permToolName, m.permArgs = name, args
+	m.perm.tool, m.perm.args = name, args
 	return m
 }
 
@@ -52,7 +52,7 @@ func checkFits(t *testing.T, m Model) string {
 			t.Errorf("a line of %d columns on a %d-column screen: %q", w, m.width, l)
 		}
 	}
-	for _, want := range []string{"Allow " + m.permToolName + "?", "[y]es once"} {
+	for _, want := range []string{"Allow " + m.perm.tool + "?", "[y]es once"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("%q isn't in view:\n%s", want, view)
 		}
@@ -96,7 +96,7 @@ func TestPermissionBoxScrolls(t *testing.T) {
 	if !strings.Contains(view, "line 200 of the file") {
 		t.Errorf("End didn't reach the end:\n%s", view)
 	}
-	if m.permReplyCh != nil || m.state == stateBusy {
+	if m.perm.reply != nil || m.state == stateBusy {
 		t.Error("scrolling answered the question")
 	}
 }

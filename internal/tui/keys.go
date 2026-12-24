@@ -114,9 +114,9 @@ func (m Model) handleBusyKey(msg tea.KeyMsg) (next tea.Model, cmd tea.Cmd, done 
 	case msg.Type == tea.KeyEsc:
 		if m.voice.speaker.Speaking() {
 			m.voice.speaker.Stop()
-		} else if m.streamCancel != nil {
-			m.turnCancelled = true
-			m.streamCancel()
+		} else if m.turn.cancel != nil {
+			m.turn.cancelled = true
+			m.turn.cancel()
 		}
 		return m, nil, true
 	}
