@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
+	"github.com/alixanderthegreat/gordi/internal/shell"
 )
 
 // maxOutputSize is the most of a command's output returned to the model.
@@ -28,9 +29,20 @@ const longJobHint = "A long job needs `timeout`, in seconds: the default is 120,
 // shellBackgroundHint is how to leave something running where there are no background jobs.
 const shellBackgroundHint = "To leave something running, background it with its output sent to a log: `server > /tmp/server.log 2>&1 &`. "
 
-// BashTool returns the definition of the bash tool.
-func BashTool() api.Tool {
-	return api.Tool{
+// leaveRunningHint is shellBackgroundHint as sh has it.
+func leaveRunningHint(sh shell.Shell) string {
+	if sh.PowerShell {
+		return "To leave something running, start it with Start-Process -WindowStyle Hidden, its output sent to a log. "
+	}
+	return shellBackgroundHint
+}
+
+// BashTool returns the definition of the bash tool, whose commands PowerShell runs on Windows. It is called bash
+// there too: the permission rules, the sessions and the telemetry know it by that name.
+func BashTool() api.Tool { return bashTool(shell.Current()) }
+
+func bashTool(sh shell.Shell) api.Tool {
+	t := api.Tool{
 		Name: "bash",
 		Description: "Run a shell command and return its output (stdout and stderr together). " +
 			longJobHint +
@@ -49,6 +61,18 @@ func BashTool() api.Tool {
 			Required: []string{"command"},
 		},
 	}
+	if sh.PowerShell {
+		syntax := "This is a Windows machine and the shell is " + sh.Name + ", not bash: write PowerShell. "
+		if sh.Old {
+			syntax += "It has no `&&` or `||`: put `;` between commands. "
+		}
+		t.Description = strings.Replace(t.Description, "Run a shell command and return", "Run a PowerShell command and return", 1)
+		t.Description = strings.Replace(t.Description, longJobHint, syntax+longJobHint, 1)
+		t.Description = strings.Replace(t.Description, shellBackgroundHint, leaveRunningHint(sh), 1)
+		t.Description = strings.Replace(t.Description, "not cat, sed or echo", "not Get-Content or Set-Content", 1)
+		t.InputSchema.Properties["command"] = api.Property{Type: "string", Description: "The command, in PowerShell."}
+	}
+	return t
 }
 
 // number is a tool input's number, 0 when it isn't one.
@@ -78,9 +102,11 @@ func commandTimeout(input map[string]any) time.Duration {
 }
 
 // BackgroundBashTool is BashTool for a session that keeps background jobs.
-func BackgroundBashTool() api.Tool {
-	t := BashTool()
-	t.Description = strings.Replace(t.Description, shellBackgroundHint,
+func BackgroundBashTool() api.Tool { return backgroundBashTool(shell.Current()) }
+
+func backgroundBashTool(sh shell.Shell) api.Tool {
+	t := bashTool(sh)
+	t.Description = strings.Replace(t.Description, leaveRunningHint(sh),
 		"For anything long (a download, a copy, a build, a server, or waiting for something to finish), set `background`: the call returns at once, "+
 			"and how the command ended comes to you by itself, even after your turn is over. So never sleep or poll to wait for one: "+
 			"do other work, or end your turn. ", 1)
@@ -173,7 +199,7 @@ func startedJob(jobs *Jobs, p *proc, how string) (string, error) {
 }
 
 // leadingSleep matches a command that begins by sleeping.
-var leadingSleep = regexp.MustCompile(`^\s*sleep\s+(\d+(?:\.\d+)?)([smh]?)\s*(?:;|&&|\n|$)`)
+var leadingSleep = regexp.MustCompile(`^\s*(?i:sleep|Start-Sleep)\s+(?i:-s(?:econds)?\s+)?(\d+(?:\.\d+)?)([smh]?)\s*(?:;|&&|\n|$)`)
 
 // minWait is the shortest leading sleep that counts as waiting: a server gets a few seconds to start.
 const minWait = 15
@@ -213,8 +239,12 @@ func finished(p *proc) (string, error) {
 	long := len(output) > maxOutputSize
 	output = plainOutput(output[:min(len(output), maxOutputSize)])
 	if long {
+		part := ", e.g. `cmd > /tmp/out; sed -n 1,200p /tmp/out`"
+		if shell.Current().PowerShell {
+			part = " with read_file"
+		}
 		output += fmt.Sprintf("\n... [output truncated at %d characters; redirect the output to a file "+
-			"and read the part you need, e.g. `cmd > /tmp/out; sed -n 1,200p /tmp/out`]", maxOutputSize)
+			"and read the part you need%s]", maxOutputSize, part)
 	}
 	select {
 	case <-p.done:

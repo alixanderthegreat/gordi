@@ -3,6 +3,8 @@ package permissions
 import (
 	"regexp"
 	"strings"
+
+	"github.com/alixanderthegreat/gordi/internal/shell"
 )
 
 // What an "always" answer covers. Not the whole tool: then "always" on `git status` would
@@ -37,6 +39,13 @@ var (
 func Kinds(tool, input string) (kinds []string, why string) {
 	if tool != "bash" {
 		return []string{tool}, ""
+	}
+	return shellKinds(input, shell.Current().PowerShell)
+}
+
+func shellKinds(input string, powershell bool) (kinds []string, why string) {
+	if powershell {
+		return powershellKinds(input)
 	}
 	switch {
 	case strings.Contains(input, "$("), strings.Contains(input, "`"),

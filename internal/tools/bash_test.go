@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alixanderthegreat/gordi/internal/api"
+	"github.com/alixanderthegreat/gordi/internal/shell"
 )
 
 // TestBashCannotPrompt: a command that asks the terminal for input - as ssh does for a host key or
@@ -108,5 +111,21 @@ func TestBashBackgroundJob(t *testing.T) {
 			t.Fatal("the background job died after writing to its output")
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// The model is told which shell it writes for, and nothing of the other one's.
+func TestBashToolSaysItsShell(t *testing.T) {
+	sh := shell.Shell{Name: "Windows PowerShell 5.1", PowerShell: true, Old: true}
+	for name, tool := range map[string]api.Tool{"plain": bashTool(sh), "background": backgroundBashTool(sh)} {
+		if d := tool.Description; !strings.Contains(d, sh.Name) || !strings.Contains(d, "no `&&`") || strings.Contains(d, "/tmp") || strings.Contains(d, "sed") {
+			t.Errorf("%s: %s", name, d)
+		}
+	}
+	if d := backgroundBashTool(sh).Description; strings.Contains(d, "Start-Process") || !strings.Contains(d, "`background`") {
+		t.Errorf("background: %s", d)
+	}
+	if d := bashTool(shell.Shell{Name: "bash"}).Description; strings.Contains(d, "PowerShell") {
+		t.Errorf("bash: %s", d)
 	}
 }

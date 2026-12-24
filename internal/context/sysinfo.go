@@ -1,10 +1,13 @@
 package context
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"runtime"
 	"time"
+
+	"github.com/alixanderthegreat/gordi/internal/shell"
 )
 
 // SystemInfo is the working directory, made absolute, and the local time.
@@ -19,9 +22,9 @@ func SystemInfo(workDir string) string {
 // Platform is the OS, architecture and shell. It sits in the cached system prompt, so it holds
 // nothing that changes during a run.
 func Platform() string {
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "unknown"
+	name := os.Getenv("SHELL")
+	if sh := shell.Current(); sh.PowerShell {
+		name = sh.Name
 	}
-	return "OS: " + runtime.GOOS + "/" + runtime.GOARCH + " | shell: " + shell
+	return "OS: " + runtime.GOOS + "/" + runtime.GOARCH + " | shell: " + cmp.Or(name, "unknown")
 }

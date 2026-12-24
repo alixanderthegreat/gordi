@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/alixanderthegreat/gordi/internal/shell"
 )
 
 // Rule decides calls to Tool ("*" for any) whose input summary contains Pattern (empty for any).
@@ -19,7 +21,16 @@ func (r *Rule) matches(tool, input string) bool {
 	if r.Tool != "*" && r.Tool != tool {
 		return false
 	}
-	return r.Pattern == "" || strings.Contains(input, r.Pattern)
+	return r.Pattern == "" || contains(tool, input, r.Pattern, shell.Current().PowerShell)
+}
+
+// contains finds a rule's pattern in a call's input. PowerShell takes a command in any case, so in one a pattern
+// matches in any case too: Remove-Item is also remove-item.
+func contains(tool, input, pattern string, powershell bool) bool {
+	if powershell && tool == "bash" {
+		input, pattern = strings.ToLower(input), strings.ToLower(pattern)
+	}
+	return strings.Contains(input, pattern)
 }
 
 // Ruleset is an ordered list of rules; the first that matches decides.
