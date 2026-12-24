@@ -92,27 +92,15 @@ func cut(s string, n int) string {
 	return strings.TrimSpace(string([]rune(s)[:n])) + "…"
 }
 
-// codeItem, sessionItem, docItem and shelfItem are the hits as View items.
+// codeItem, sessionItem and shelfItem are the hits as View items; a doc's section is a codeItem.
 func codeItem(h CodeHit) Item {
 	return Item{Where: fmt.Sprintf("%s:%d", h.BookID, h.Line), Name: h.Name, Summary: Summary(h.Text)}
 }
 
-func docItem(h CodeHit) Item {
-	return Item{Where: fmt.Sprintf("%s:%d", h.BookID, h.Line), Name: h.Name, Summary: Summary(h.Text)}
-}
-
 func sessionItem(h SessionHit) Item {
-	day := h.At
-	if len(day) >= 10 {
-		day = day[:10]
-	}
-	return Item{When: day, Name: h.Who, Summary: cut(strings.Join(strings.Fields(h.Text), " "), 120)}
+	return Item{When: h.day(), Name: h.Who, Summary: cut(strings.Join(strings.Fields(h.Text), " "), 120)}
 }
 
 func shelfItem(h ShelfHit) Item {
-	where := fmt.Sprintf("%s #%d", h.BookID, h.Index)
-	if h.Kind == "note" {
-		where = "note " + h.BookID
-	}
-	return Item{Where: where, Summary: Summary(h.Text)}
+	return Item{Where: h.where(), Summary: Summary(h.Text)}
 }
