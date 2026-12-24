@@ -55,7 +55,7 @@ Gordi runs on Windows itself; it has been tried on Windows 11, in Windows Termin
 - **For Linux commands**, run the Linux Gordi inside WSL.
 - **Alt+V pastes a picture** you copied. Windows Terminal keeps Ctrl+V for itself, and pastes only text with it.
 - **`web_fetch` renders pages in Edge**, or in Chrome when it is installed.
-- **Not there yet**: voice.
+- **Voice** uses the default microphone and speakers.
 
 ## Configure
 
@@ -144,7 +144,8 @@ The keys:
 - **Shift+Tab** cycles the permission mode.
 - **Tab**, on an empty input, takes the suggested next message (with `suggest_next`).
 - `:name:` types an emoji; after `:` and two letters, matches show to pick from.
-- **Ctrl+R** records a spoken message, and replies can be spoken back.
+- **Ctrl+R** records a spoken message, and replies can be spoken back (on Linux with `pw-record` and `pw-play`, or `arecord` and
+  `aplay`; Windows needs nothing more).
 - **Esc** stops the turn, or stops the speech.
 - A path to an image in your message attaches the image.
 - "Look at my screen": the model can take a screenshot, of everything or of one window, even one behind others. It asks

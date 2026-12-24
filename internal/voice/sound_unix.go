@@ -1,10 +1,14 @@
+//go:build !windows
+
 package voice
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -81,4 +85,45 @@ func (r *Recording) Cancel() {
 	_ = r.cmd.Process.Kill()
 	<-r.done
 	os.Remove(r.path)
+}
+
+// Players, in the order tried.
+var players = []struct {
+	name    string
+	wavOnly bool
+	args    func(path string) []string
+}{
+	{"pw-play", false, func(p string) []string { return []string{p} }},
+	{"aplay", true, func(p string) []string { return []string{"-q", p} }},
+	{"mpv", false, func(p string) []string { return []string{"--no-video", "--really-quiet", p} }},
+}
+
+func findPlayer() (player, error) {
+	for _, p := range players {
+		if bin, err := exec.LookPath(p.name); err == nil {
+			return player{filepath.Base(bin), p.wavOnly, func(ctx context.Context, path string) error {
+				return exec.CommandContext(ctx, bin, p.args(path)...).Run()
+			}}, nil
+		}
+	}
+	return player{}, errors.New("no audio player found: install pw-play (PipeWire), aplay (alsa-utils) or mpv")
+}
+
+// Check reports what this machine would record and play with, or why voice can't work here: no
+// recorder or no player on PATH. It runs nothing.
+func Check() (recorder, player string, err error) {
+	for _, r := range recorders {
+		if _, err := exec.LookPath(r.name); err == nil {
+			recorder = r.name
+			break
+		}
+	}
+	if recorder == "" {
+		return "", "", errors.New("no recorder found: install pw-record (PipeWire) or arecord (alsa-utils)")
+	}
+	p, err := findPlayer()
+	if err != nil {
+		return recorder, "", err
+	}
+	return recorder, p.name, nil
 }
