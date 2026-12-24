@@ -11,21 +11,21 @@ import "strings"
 type wrapCache struct {
 	width   int
 	raw     string // the content wrapped so far, up to and including its last "\n"
-	wrapped string // wrapAtSpaces of raw without that final "\n"
+	wrapped string // wrapMarked of raw without that final "\n"
 }
 
-// wrap returns wrapAtSpaces(content, width), reusing what's unchanged since the last call. A nil
+// wrap returns wrapMarked(content, width), reusing what's unchanged since the last call. A nil
 // cache wraps everything, every time.
 func (c *wrapCache) wrap(content string, width int) string {
 	if c == nil {
-		return wrapAtSpaces(content, width)
+		return wrapMarked(content, width)
 	}
 	if width != c.width || !strings.HasPrefix(content, c.raw) {
 		c.width, c.raw, c.wrapped = width, "", ""
 	}
 	rest := content[len(c.raw):]
 	if j := strings.LastIndexByte(rest, '\n'); j >= 0 {
-		done := wrapAtSpaces(rest[:j], width)
+		done := wrapMarked(rest[:j], width)
 		if c.raw == "" {
 			c.wrapped = done
 		} else {
@@ -35,7 +35,7 @@ func (c *wrapCache) wrap(content string, width int) string {
 		rest = rest[j+1:]
 	}
 	if c.raw == "" {
-		return wrapAtSpaces(rest, width)
+		return wrapMarked(rest, width)
 	}
-	return c.wrapped + "\n" + wrapAtSpaces(rest, width)
+	return c.wrapped + "\n" + wrapMarked(rest, width)
 }

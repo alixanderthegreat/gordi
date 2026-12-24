@@ -18,7 +18,7 @@ func TestWrapCacheMatchesFullWrap(t *testing.T) {
 		var content string
 		for step := 0; step < 600; step++ {
 			content += pieces[r.Intn(len(pieces))]
-			if got, want := c.wrap(content, width), wrapAtSpaces(content, width); got != want {
+			if got, want := c.wrap(content, width), wrapMarked(content, width); got != want {
 				t.Fatalf("width %d, step %d: cached wrap differs\ncontent %q\ngot  %q\nwant %q", width, step, content, got, want)
 			}
 		}
@@ -30,15 +30,15 @@ func TestWrapCacheStartsAgain(t *testing.T) {
 	c := &wrapCache{}
 	a := "first line that is long enough to wrap\nsecond line\nthird"
 	c.wrap(a, 20)
-	if got, want := c.wrap(a, 33), wrapAtSpaces(a, 33); got != want {
+	if got, want := c.wrap(a, 33), wrapMarked(a, 33); got != want {
 		t.Fatalf("after a resize: got %q want %q", got, want)
 	}
 	b := "something else entirely\nand more"
-	if got, want := c.wrap(b, 33), wrapAtSpaces(b, 33); got != want {
+	if got, want := c.wrap(b, 33), wrapMarked(b, 33); got != want {
 		t.Fatalf("after a rewrite: got %q want %q", got, want)
 	}
 	var nilCache *wrapCache
-	if got, want := nilCache.wrap(a, 20), wrapAtSpaces(a, 20); got != want {
+	if got, want := nilCache.wrap(a, 20), wrapMarked(a, 20); got != want {
 		t.Fatalf("nil cache: got %q want %q", got, want)
 	}
 }
@@ -48,7 +48,7 @@ func BenchmarkRefreshWrapLongTranscript(b *testing.B) {
 	transcript := strings.Repeat(strings.Repeat("word ", 400)+"\n", 500) // ~1 MB
 	b.Run("full", func(b *testing.B) {
 		for i := 0; i < b.N; i++ {
-			_ = wrapAtSpaces(transcript+"next chunk", 100)
+			_ = wrapMarked(transcript+"next chunk", 100)
 		}
 	})
 	b.Run("cached", func(b *testing.B) {

@@ -27,19 +27,10 @@ func (m Model) onWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 	return m.startAvatar()
 }
 
-// onMouse sends the wheel to whichever view is showing.
-func (m Model) onMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	var cmd tea.Cmd
-	if m.details != noDetails {
-		m.detailVP, cmd = m.detailVP.Update(msg)
-	} else {
-		m.viewport, cmd = m.viewport.Update(msg)
-	}
-	return m, cmd
-}
-
-// onKey gives the key to the details view when it's open, otherwise to handleKey.
+// onKey gives the key to the details view when it's open, otherwise to handleKey. Any key ends the mouse's
+// selection: it was copied when the button came up.
 func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	m.sel = selection{ticking: m.sel.ticking}
 	if m.details != noDetails {
 		return m.handleDetailsKey(msg)
 	}

@@ -116,12 +116,16 @@ type Model struct {
 	// The chat: finished turns, then the turn streaming in.
 	viewBuf   string
 	streamBuf string
+	chatText  string    // the two as the viewport has them: wrapped, with their softBreaks
+	sel       selection // what the mouse has marked (select.go)
 
 	// The activity row.
 	activity      string
 	activityKey   string
 	activitySince time.Time
 	activityTimed bool
+	notice        string // what the mouse just copied, shown there for a moment (copy.go)
+	noticeN       int
 
 	// Markdown rendering of streamed text.
 	md      *mdStore
@@ -172,6 +176,7 @@ type Model struct {
 	thinking   bool       // the latest stream event was thinking: more goes in the same block
 	helpScroll int        // the first help row shown, when help is taller than the screen
 	detailVP   viewport.Model
+	detailText string // its text
 	queued     string // a command typed mid-turn, run when it ends
 	loop       *runtime.ConversationLoop
 	cfg        *runtime.Config
@@ -308,6 +313,15 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onClipboard(msg)
 	case copiedMsg:
 		return m.onCopied(msg)
+	case selectScrollMsg:
+		return m.onSelectScroll()
+	case selectedMsg:
+		return m.onSelected(msg)
+	case noticeOverMsg:
+		if msg.n == m.noticeN {
+			m.notice = ""
+		}
+		return m, nil
 	case suggestionMsg:
 		return m.showSuggestion(msg), nil
 	case streamNoteMsg:
@@ -434,10 +448,11 @@ func (m Model) startTurn(text string) (tea.Model, tea.Cmd) {
 // hintLine lists the chat screen's keys.
 const hintLine = "Enter=chat  ?=search  +=tell  .=write  !=shell  /=command  Alt+Enter=newline"
 
-// View draws the current screen, without the spaces that only pad its rows (rowtrim.go), so a
-// selection copies the text and not the padding.
+// View draws the current screen, without the softBreaks (select.go), which no terminal should see, and
+// without the spaces that only pad its rows (rowtrim.go), so the terminal's own selection copies the text
+// and not the padding.
 func (m Model) View() string {
-	return trimRowEnds(m.view())
+	return trimRowEnds(dropBreaks(m.view()))
 }
 
 // view draws the current screen.
@@ -456,7 +471,7 @@ func (m Model) view() string {
 	case statePermission:
 		return m.viewPermissionOverlay()
 	case stateAskUser:
-		return lipgloss.JoinVertical(lipgloss.Top, m.viewport.View(), m.viewAskUser())
+		return lipgloss.JoinVertical(lipgloss.Top, m.showSelection(m.viewport.View(), m.viewport), m.viewAskUser())
 	case stateLoginProvider:
 		return m.viewLoginProvider()
 	case stateLoginAPIKey:
@@ -465,7 +480,7 @@ func (m Model) view() string {
 
 	divider := dividerStyle.Render(strings.Repeat("─", max(m.width, 0)))
 	// No title line (greatproject #2754): the chat starts at the top, and the mode is on the status bar.
-	rows := []string{m.viewport.View()}
+	rows := []string{m.showSelection(m.viewport.View(), m.viewport)}
 	if m.drawerShown() {
 		rows = append(rows, m.renderDrawer())
 	}
@@ -687,6 +702,10 @@ func (m Model) refreshViewport() Model {
 	if width > 0 {
 		content = m.wrapped.wrap(content, width)
 	}
+	if m.details == noDetails {
+		m = m.keepSelection(m.chatText, content)
+	}
+	m.chatText = content
 	m.viewport.SetContent(content)
 	if atBottom {
 		m.viewport.GotoBottom()

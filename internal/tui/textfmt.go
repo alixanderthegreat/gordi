@@ -15,7 +15,17 @@ const nbHyphen = "\u2011"
 // out; a word wider than the screen is still cut. An emoji of unsteady width is drawn as its
 // shortcode.
 func wrapAtSpaces(s string, width int) string {
-	s = strings.ReplaceAll(steadyText(s), "-", nbHyphen)
-	s = lipgloss.NewStyle().Width(width).Render(s)
+	return wrapSteady(steadyText(s), width)
+}
+
+func wrapSteady(s string, width int) string {
+	s = lipgloss.NewStyle().Width(width).Render(strings.ReplaceAll(s, "-", nbHyphen))
 	return strings.ReplaceAll(s, nbHyphen, "-")
+}
+
+// wrapMarked is wrapAtSpaces with a softBreak (select.go) at the end of each row that goes on in the next,
+// for text the mouse can select.
+func wrapMarked(s string, width int) string {
+	s = strings.ReplaceAll(steadyText(s), "\t", "    ") // as lipgloss draws a tab
+	return markBreaks(s, wrapSteady(s, width), width, func(line string) string { return wrapSteady(line, width) })
 }

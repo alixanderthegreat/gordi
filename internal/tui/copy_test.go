@@ -39,6 +39,7 @@ func TestCtrlYCopiesTheLastAnswer(t *testing.T) {
 	orig := writeClipboard
 	writeClipboard = func(s string) error { got = s; return fail }
 	t.Cleanup(func() { writeClipboard = orig })
+	atHome(t)
 
 	cfg := &runtime.Config{Model: "example/Coder-7B-Instruct-Q6_K", ProviderName: "openai"}
 	m := NewModel(cfg, runtime.NewConversationLoop(cfg, &recordingClient{}))
