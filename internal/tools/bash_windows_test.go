@@ -22,6 +22,12 @@ func TestPowerShell(t *testing.T) {
 		"cmd /c exit 7; Write-Output on # and a comment":          {"on", ""},
 		"Get-Item C:\\not-there":                                  {"C:\\not-there", "exit status 1"},
 		"foreach ($i in 1..2) {\n  \"line $i\"\n}":                {"line 1\nline 2", ""},
+		"Get-Location":                                            {"Path", ""}, // a table, which comes a moment late
+		"[pscustomobject]@{ab=1; cd=2}; cmd /c exit 7":            {"ab cd", "exit status 7"},
+		"cmd /c exit 7; [pscustomobject]@{ab=1; cd=2}":            {"ab cd", ""},
+		"[pscustomobject]@{ab=1; cd=2}; Get-Item C:\\no":          {"ab cd", "exit status 1"},
+		"throw 'gone'":                                            {"gone", "exit status 1"},
+		"if (":                                                    {"", "exit status 1"},
 		"Read-Host 'name'":                                        {"", "exit status 1"},
 		"cmd /c 'echo to stderr 1>&2'":                            {"to stderr", ""},
 	} {
