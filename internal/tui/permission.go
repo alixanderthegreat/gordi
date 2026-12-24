@@ -99,6 +99,9 @@ func (m Model) permBodyLines() []string {
 			add(nil, k+": ", v)
 		}
 	}
+	if len(lines) == 0 && m.perm.tool == "screenshot" {
+		add(nil, "", wholeScreen)
+	}
 	if len(lines) == 0 {
 		lines = []string{statusStyle.Render("(no input)")}
 	}

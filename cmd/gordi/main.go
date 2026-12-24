@@ -119,6 +119,7 @@ func main() {
 		}
 	}
 
+	loop.EnableScreenshots()
 	if *prompt != "" {
 		runPrompt(cfg, loop, *prompt)
 		return

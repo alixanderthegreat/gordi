@@ -106,7 +106,7 @@ func RuleInput(input map[string]any) string {
 }
 
 // summaryKeys are the input fields that describe a tool call, in the order they're looked for.
-var summaryKeys = []string{"command", "path", "file_path", "pattern", "url", "query", "question"}
+var summaryKeys = []string{"command", "path", "file_path", "pattern", "url", "query", "question", "window"}
 
 // emptyAllowed are required fields where "" is a real value, not a missing one: file_edit's
 // new_string "" deletes old_string, and write_file's content "" makes an empty file.

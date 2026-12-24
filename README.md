@@ -132,6 +132,8 @@ The keys:
 - **Ctrl+R** records a spoken message, and replies can be spoken back.
 - **Esc** stops the turn, or stops the speech.
 - A path to an image in your message attaches the image.
+- "Look at my screen": the model can take a screenshot, of everything or of one window, even one behind others. It asks
+  you first. This needs an X11 desktop (not Wayland), and a model that reads images.
 - A path to a video (mp4, m4v, mov, webm, mkv or avi, up to 10 minutes) attaches the video, and what is said in it if you
   have set `stt_model`. This needs `ffmpeg` installed, and a model and server that take video, such as Qwen4 on
   [goin](https://github.com/alixanderthegreat/goin).
@@ -146,6 +148,7 @@ The commands:
 | `/status`, `/cost`, `/card` | what the session is using, and what its prompt holds |
 | `/brain` | what Gordi knows |
 | `/jobs`, `/jobs stop N` | list the background commands, or stop one |
+| `/screenshot`, `/screenshot NAME` | put a picture of the screen in your message, or of the window with that in its title or program name |
 | `/clear`, `/compact` | start over, or summarize the history now |
 | `/session list\|save\|load` | saved sessions (`/session-list` is short for `/session list`) |
 | `/mcp` | connect, add or remove MCP servers |

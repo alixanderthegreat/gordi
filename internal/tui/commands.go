@@ -94,6 +94,9 @@ func (m Model) handleSlashCommand(cmd string) (tea.Model, tea.Cmd) {
 		return m.startCompact()
 	case "/voice":
 		return m.handleVoiceCommand(fields)
+	case "/screenshot":
+		window := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(cmd), fields[0]))
+		return m, func() tea.Msg { return takeScreenshot(window) }
 	case "/jobs":
 		return m.handleJobsCommand(fields)
 	case "/mcp":

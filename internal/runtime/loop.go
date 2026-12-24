@@ -16,6 +16,7 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/mcp"
 	"github.com/alixanderthegreat/gordi/internal/permissions"
 	"github.com/alixanderthegreat/gordi/internal/recall"
+	"github.com/alixanderthegreat/gordi/internal/screen"
 	"github.com/alixanderthegreat/gordi/internal/telemetry"
 	"github.com/alixanderthegreat/gordi/internal/tools"
 	"github.com/alixanderthegreat/gordi/internal/usage"
@@ -121,6 +122,13 @@ func (loop *ConversationLoop) EnableJobs() {
 	loop.Tools = append(loop.Tools, tools.JobsTool())
 }
 
+// EnableScreenshots offers the screenshot tool, where there is a screen to take.
+func (loop *ConversationLoop) EnableScreenshots() {
+	if screen.Present() {
+		loop.Tools = append(loop.Tools, tools.ScreenshotTool())
+	}
+}
+
 // allTools is what the model is offered: the loop's own tools, then any MCP server's.
 func (loop *ConversationLoop) allTools() []api.Tool {
 	if loop.MCPRegistry == nil {
@@ -166,6 +174,9 @@ func (loop *ConversationLoop) dispatchTool(ctx context.Context, name string, inp
 		if out, err = tools.ExecuteReadFile(input); err == nil {
 			loop.markRead(path)
 		}
+	case "screenshot":
+		window, _ := input["window"].(string)
+		return loop.takeScreenshot(window)
 	case "write_file":
 		out, err = loop.guardedWrite(input, "path", tools.ExecuteWriteFile)
 	case "file_edit":
