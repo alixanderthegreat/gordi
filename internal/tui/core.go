@@ -24,7 +24,7 @@ import (
 
 const maxInputRows = 8 // the input box grows with its text up to this many rows, then scrolls
 
-const maxTextRows = 8192 // no message wraps to more rows than it has characters (CharLimit)
+const maxTextRows = 8192 // as far as rescroll walks: the box holds no long paste, only its token (paste.go)
 
 // appVersion is the running build, read from the binary: a tag, or a commit.
 var appVersion = version.String()
@@ -95,7 +95,8 @@ type Model struct {
 	// Widgets.
 	viewport viewport.Model
 	textarea textarea.Model
-	mode     string // the mark the box is in (mode.go), "" for none
+	mode     string   // the mark the box is in (mode.go), "" for none
+	pastes   []string // the long pastes whose tokens are in the box (paste.go)
 	spinner  spinner.Model
 	complete emojiComplete
 	suggest  nextSuggestion
@@ -180,7 +181,7 @@ type Model struct {
 func newInput() textarea.Model {
 	ta := textarea.New()
 	ta.Placeholder = inputPlaceholder
-	ta.CharLimit = 8192
+	ta.CharLimit = 0 // nothing typed or pasted is cut
 	ta.ShowLineNumbers = false
 	ta.SetHeight(1)
 	ta.KeyMap.WordForward.SetKeys("ctrl+right", "alt+right", "alt+f")
@@ -303,6 +304,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onStreamUsage(msg)
 	case streamDoneMsg:
 		return m.onStreamDone(msg)
+	case clipboardMsg:
+		return m.onClipboard(msg)
 	case copiedMsg:
 		return m.onCopied(msg)
 	case suggestionMsg:

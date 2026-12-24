@@ -39,7 +39,7 @@ func route(text string) (kind, rest string) {
 	switch {
 	case strings.HasPrefix(text, "!"):
 		return "shell", text[1:]
-	case strings.HasPrefix(text, "/"):
+	case strings.HasPrefix(text, "/") && isCommand(text):
 		return "command", text
 	case strings.HasPrefix(text, writeMark) && !strings.HasPrefix(text, "./") && !strings.HasPrefix(text, ".."):
 		return "write", strings.TrimSpace(text[len(writeMark):])
@@ -57,6 +57,15 @@ func route(text string) (kind, rest string) {
 		return "web", strings.TrimSpace(text[len(webMark):])
 	}
 	return "chat", strings.TrimSpace(text)
+}
+
+// isCommand tells "/model x" from a path, such as "/home/me/shot.png": no command has a second slash.
+func isCommand(text string) bool {
+	word := strings.TrimPrefix(text, "/")
+	if i := strings.IndexAny(word, " \t\n"); i >= 0 {
+		word = word[:i]
+	}
+	return !strings.Contains(word, "/")
 }
 
 // searchDoneMsg is a finished search.

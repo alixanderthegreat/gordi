@@ -26,7 +26,7 @@ func TestCoreConstants(t *testing.T) {
 		}
 	}
 	ta := newInput()
-	if ta.Placeholder != inputPlaceholder || ta.CharLimit != 8192 || ta.ShowLineNumbers || ta.Height() != 1 {
+	if ta.Placeholder != inputPlaceholder || ta.CharLimit != 0 || ta.ShowLineNumbers || ta.Height() != 1 {
 		t.Error("newInput")
 	}
 	if strings.Join(ta.KeyMap.WordForward.Keys(), ",") != "ctrl+right,alt+right,alt+f" || strings.Join(ta.KeyMap.WordBackward.Keys(), ",") != "ctrl+left,alt+left,alt+b" ||

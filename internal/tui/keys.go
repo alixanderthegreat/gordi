@@ -125,9 +125,17 @@ func (m Model) handleBusyKey(msg tea.KeyMsg) (next tea.Model, cmd tea.Cmd, done 
 // handleInputKey is the input box's keys, in stateInput and whatever stateBusy lets through.
 func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
+	if msg.Paste && msg.Type == tea.KeyRunes {
+		return m.onPaste(string(msg.Runes))
+	}
+	if next, ok := m.deletePaste(msg); ok {
+		return next, nil
+	}
 	switch {
 	case isSendKey(msg):
 		return m.handleSubmit()
+	case msg.Type == tea.KeyCtrlV:
+		return m, func() tea.Msg { return readClipboard() }
 	case msg.Type == tea.KeyCtrlC:
 		if m.voice.rec != nil {
 			m.voice.rec.Cancel()
@@ -184,23 +192,12 @@ func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	m.textarea, cmd = m.textarea.Update(msg)
 	m = m.takeMode()
-	if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 0 && msg.Runes[len(msg.Runes)-1] == ':' {
+	if msg.Type == tea.KeyRunes && len(msg.Runes) > 0 && msg.Runes[len(msg.Runes)-1] == ':' {
 		m.resolveShortcode()
 	}
-	if !msg.Paste {
-		m.refreshComplete()
-	}
+	m.refreshComplete()
 	return m, cmd
 }
 
 // wordBeforeCursor says whether anything but spaces and newlines comes before the input's cursor.
-func (m Model) wordBeforeCursor() bool {
-	lines := strings.Split(m.textarea.Value(), "\n")
-	row, li := m.textarea.Line(), m.textarea.LineInfo()
-	if row >= len(lines) {
-		return false
-	}
-	line := []rune(lines[row])
-	before := string(line[:min(li.StartColumn+li.ColumnOffset, len(line))])
-	return strings.TrimSpace(strings.Join(lines[:row], "")+before) != ""
-}
+func (m Model) wordBeforeCursor() bool { return strings.TrimSpace(string(m.beforeCursor())) != "" }
