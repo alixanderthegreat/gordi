@@ -44,6 +44,7 @@ func BashTool() api.Tool {
 				"command": {Type: "string", Description: "The command, run with bash -c."},
 				"timeout": {Type: "integer", Description: "Seconds before the command is killed (default 120, at most 600). " +
 					"Raise it for a build, a test suite, a download or anything else that waits."},
+				"why": {Type: "string", Description: "Always give it: what this is for, in a few words. The user sees it above the command."},
 			},
 			Required: []string{"command"},
 		},

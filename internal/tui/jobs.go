@@ -87,6 +87,28 @@ func shownResult(name, result string) string {
 	return result
 }
 
+// toolStart is a tool call's lines in the chat: its name and input, or, for a command the model gave a reason
+// for, the reason, with the command dimmed under it. input is the call's summary, already cut.
+func toolStart(name string, args map[string]any, input string) string {
+	why := callWhy(name, args)
+	if why == "" {
+		return toolRunningStyle.Render("  ◆ " + toolLabel(name, args) + ": " + input)
+	}
+	if bg, _ := args["background"].(bool); bg {
+		why += " (background)"
+	}
+	return toolRunningStyle.Render("  ◆ "+why) + "\n" + statusStyle.Render("    "+strings.ReplaceAll(input, "\n", "\n    "))
+}
+
+// callWhy is the reason the model gave for a command, on one line; "" when it gave none.
+func callWhy(name string, args map[string]any) string {
+	why, _ := args["why"].(string)
+	if name != "bash" {
+		return ""
+	}
+	return truncate(strings.Join(strings.Fields(printable(why)), " "), 200)
+}
+
 // toolLabel is a tool's name, saying when the call runs in the background.
 func toolLabel(name string, args map[string]any) string {
 	if bg, _ := args["background"].(bool); bg {

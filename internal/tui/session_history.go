@@ -79,7 +79,7 @@ func renderHistory(messages []api.Message, md *mdStore) string {
 				case "tool_use":
 					toolNames[block.ID] = block.Name
 					toolInputs[block.ID] = block.Input
-					toolLines = append(toolLines, toolRunningStyle.Render(fmt.Sprintf("  ◆ %s: %s", block.Name, cut(runtime.SummarizeToolInput(block.Input), 300))))
+					toolLines = append(toolLines, toolStart(block.Name, block.Input, cut(runtime.SummarizeToolInput(block.Input), 300)))
 				}
 			}
 			if len(texts) > 0 {
