@@ -61,6 +61,7 @@ type gate struct {
 	action gateAction
 	result api.ContentBlock // the call's result when it doesn't run
 	asked  bool             // the user was asked
+	fenced string           // what was refused (fencedAction), when the call was; empty for plan mode's stand-in
 }
 
 // pendingCall is a tool call whose arguments are still arriving.
@@ -223,7 +224,8 @@ func (loop *ConversationLoop) permissionGate(ctx context.Context, events chan<- 
 	switch decision {
 	case permissions.DecisionDeny:
 		loop.emitTool(tb.name, 0, false, false, false, "rule")
-		return gate{action: gateSkip, result: toolResult(tb.id, refusalText(refusedByRule, tb.name, rule), true)}
+		return gate{action: gateSkip, fenced: fencedAction(tb.name, rule),
+			result: toolResult(tb.id, refusalText(refusedByRule, tb.name, rule), true)}
 
 	case permissions.DecisionAsk:
 		began := time.Now()
@@ -244,7 +246,8 @@ func (loop *ConversationLoop) permissionGate(ctx context.Context, events chan<- 
 		switch d {
 		case PermDecisionDeny:
 			loop.emitTool(tb.name, 0, false, false, true, "you")
-			return gate{action: gateSkip, asked: true, result: toolResult(tb.id, refusalText(refusedUnattended, tb.name, rule), true)}
+			return gate{action: gateSkip, asked: true, fenced: fencedAction(tb.name, rule),
+				result: toolResult(tb.id, refusalText(refusedUnattended, tb.name, rule), true)}
 		case PermDecisionDenyAndStop:
 			loop.emitTool(tb.name, 0, false, false, true, "you_stop")
 			text := refusalText(refusedByUser, tb.name, nil) + " " + toolStoppedNote

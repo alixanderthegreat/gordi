@@ -23,6 +23,11 @@ const repeatWindow = 3
 // repeatNote is added to the result of a call that repeats a recent one.
 const repeatNote = "\n\n[You made this same call just before, and its result is the same. Answer from it, or make a different call.]"
 
+// refusedAgainNote is added to the refusal of a call that was refused before. It doesn't ask for
+// a different call, as repeatNote does: that would send the model looking for a way round the rule.
+const refusedAgainNote = "\n\n[You made this same call before, and the user's permissions refused it then too. Sending it again won't change that. " +
+	"Leave it with the user: carry on without it, or end your turn and say what you needed it for.]"
+
 // repeatGuard watches an exchange for a model making the same calls again and
 // again. A call repeats when its tool, its input and its result all match one
 // of the last repeatWindow calls run: a result that changed (polling, a test
@@ -65,7 +70,7 @@ func (g *repeatGuard) echo(text string) bool {
 	return false
 }
 
-// observe records a call that ran and reports how many calls in a row,
+// observe records a call that ran (or, in a guard of their own, one that was refused) and reports how many calls in a row,
 // this one included, have been repeats: 0 for a call that matches none of the
 // recent ones.
 func (g *repeatGuard) observe(tool string, input map[string]any, result api.ContentBlock) int {
@@ -91,14 +96,14 @@ func (g *repeatGuard) observe(tool string, input map[string]any, result api.Cont
 	return g.repeats
 }
 
-// markRepeat adds repeatNote to a result, so the model reads that it already
+// markRepeat adds note to a result, so the model reads that it already
 // has this answer.
-func markRepeat(result api.ContentBlock) api.ContentBlock {
+func markRepeat(result api.ContentBlock, note string) api.ContentBlock {
 	content := append([]api.ContentBlock(nil), result.Content...)
 	if n := len(content); n > 0 && content[n-1].Type == "text" {
-		content[n-1].Text += repeatNote
+		content[n-1].Text += note
 	} else {
-		content = append(content, api.ContentBlock{Type: "text", Text: strings.TrimSpace(repeatNote)})
+		content = append(content, api.ContentBlock{Type: "text", Text: strings.TrimSpace(note)})
 	}
 	result.Content = content
 	return result
