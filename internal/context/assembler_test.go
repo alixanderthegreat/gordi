@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/shell"
 )
 
 func git(t *testing.T, dir string, args ...string) {
@@ -73,6 +75,12 @@ func TestSystemInfoAndPlatform(t *testing.T) {
 	re := regexp.MustCompile(`^cwd: /\S* \| \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \S+$`)
 	if got := SystemInfo("."); !re.MatchString(got) {
 		t.Errorf("system info %q", got)
+	}
+	if sh := shell.Current(); sh.PowerShell { // whatever SHELL says: Git's tools set it on Windows
+		if !strings.HasSuffix(Platform(), "| shell: "+sh.Name) {
+			t.Errorf("platform %q", Platform())
+		}
+		return
 	}
 	t.Setenv("SHELL", "")
 	if !strings.HasSuffix(Platform(), "| shell: unknown") || !strings.HasPrefix(Platform(), "OS: ") || !strings.Contains(Platform(), "/") {

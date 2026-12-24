@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/alixanderthegreat/gordi/internal/shell"
 	"github.com/alixanderthegreat/gordi/internal/tools"
 	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
@@ -118,6 +119,9 @@ func callWhy(name string, args map[string]any) string {
 
 // toolLabel is a tool's name, saying when the call runs in the background.
 func toolLabel(name string, args map[string]any) string {
+	if name == "bash" && shell.Current().PowerShell {
+		name = "powershell"
+	}
 	if bg, _ := args["background"].(bool); bg {
 		return name + " (background)"
 	}

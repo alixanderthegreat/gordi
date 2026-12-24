@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
+	"github.com/alixanderthegreat/gordi/internal/shell"
 )
 
 // jobs.go: commands that run in the background. Without them a model that had started something long
@@ -65,17 +66,18 @@ type proc struct {
 	err     error
 }
 
-// startProc starts command with bash. Its output goes to a file, not a pipe: something it leaves
+// startProc starts command in the shell. Its output goes to a file, not a pipe: something it leaves
 // running (`server &`) would hold a pipe open, and die of SIGPIPE once it was closed.
 func startProc(command string) (*proc, error) {
 	out, err := os.CreateTemp("", "gordi-bash-*.log")
 	if err != nil {
 		return nil, err
 	}
+	sh := shell.Current()
 	ctx, kill := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, "bash", "-c", command)
+	cmd := exec.CommandContext(ctx, sh.Program, sh.Args(command)...)
 	cmd.Env = rtkEnv(noPromptEnv(os.Environ()))
-	detach(cmd) // no terminal, and kill takes the whole group
+	started, ended := detach(cmd) // no terminal, and kill takes all it starts
 	cmd.Stdout = out
 	cmd.Stderr = out
 	p := &proc{command: command, out: out, kill: kill, began: time.Now(), done: make(chan struct{})}
@@ -84,10 +86,17 @@ func startProc(command string) (*proc, error) {
 		p.discard()
 		return nil, err
 	}
+	startErr := started()
 	go func() {
 		p.err = cmd.Wait()
+		ended()
 		close(p.done)
 	}()
+	if startErr != nil { // stopping it later would leave what it started
+		p.stop()
+		p.discard()
+		return nil, startErr
+	}
 	return p, nil
 }
 

@@ -167,6 +167,9 @@ otherwise:
 | `bypass` | nothing asks, unless a rule says to |
 | `plan` | nothing runs; Gordi says what it would do |
 
+On Windows, commands run in PowerShell: version 7 when it is installed, else the 5.1 that Windows has. Rules for them are
+still written for the `bash` tool. For Linux commands, run the Linux Gordi inside WSL.
+
 Rules in `~/.config/gordi/settings.json` and a project's `.gordi/settings.json` allow, deny or
 ask by tool, and by text the call's input contains. The user's file is read first, so a project
 can't allow what you denied. An ask rule asks in every mode, bypass included: use one for the

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/shell"
 )
 
 // TestMain keeps the TUI's saved choices (tui.json) out of the tests: a panel the user put
@@ -14,6 +16,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	prefsPath = func() string { return filepath.Join(dir, "tui.json") }
+	shell.Current = func() shell.Shell { return shell.Shell{Name: "bash", Program: "bash"} } // whose commands the tests give
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

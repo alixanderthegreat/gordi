@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alixanderthegreat/gordi/internal/shell"
 )
 
 func TestReadFile(t *testing.T) {
@@ -156,6 +158,9 @@ func TestFileEdit(t *testing.T) {
 }
 
 func TestBash(t *testing.T) {
+	if shell.Current().PowerShell {
+		t.Skip("bash's own syntax; bash_windows_test.go has PowerShell's")
+	}
 	out, err := ExecuteBash(t.Context(), map[string]any{"command": "echo out; echo err >&2"}, nil)
 	if err != nil || out != "out\nerr\n" {
 		t.Errorf("combined: %q %v", out, err)
