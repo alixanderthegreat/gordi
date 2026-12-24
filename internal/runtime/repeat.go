@@ -3,6 +3,7 @@ package runtime
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -74,6 +75,10 @@ func (g *repeatGuard) echo(text string) bool {
 // this one included, have been repeats: 0 for a call that matches none of the
 // recent ones.
 func (g *repeatGuard) observe(tool string, input map[string]any, result api.ContentBlock) int {
+	if _, ok := input["why"]; ok && tool == "bash" { // the same command for another reason is the same call
+		input = maps.Clone(input)
+		delete(input, "why")
+	}
 	raw, _ := json.Marshal(input) // map keys come out sorted
 	key := tool + "\x00" + string(raw)
 	var sb strings.Builder

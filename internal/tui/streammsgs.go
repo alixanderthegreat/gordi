@@ -86,7 +86,7 @@ func (m Model) onStreamTool(msg streamToolMsg) (tea.Model, tea.Cmd) {
 	if len(input) > 300 { // the runtime's summary was cut; the rest is in Ctrl+O
 		input += moreMark
 	}
-	m.streamBuf += toolRunningStyle.Render("  ◆ "+toolLabel(msg.name, msg.args)+": "+input) + "\n"
+	m.streamBuf += toolStart(msg.name, msg.args, input) + "\n"
 	m.voice.reply = "" // only the text after the last tool call is spoken
 	m = m.refreshViewport()
 	return m, waitForStream(m.streamChan)

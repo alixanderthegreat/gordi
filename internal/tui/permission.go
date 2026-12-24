@@ -55,6 +55,9 @@ func (m Model) permBodyLines() []string {
 		add(nil, "", m.permToolInput)
 	case m.permToolName == "bash" && isBash:
 		add(nil, "", command)
+		if why := callWhy(m.permToolName, m.permArgs); why != "" { // under the command: that is what is allowed
+			add(&statusStyle, "", "\nWhy, says Gordi: "+why)
+		}
 	case m.permToolName == "file_edit":
 		path, _ := str("file_path")
 		add(&userLabelStyle, "", path)

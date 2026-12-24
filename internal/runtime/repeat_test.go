@@ -97,3 +97,21 @@ func lastToolResultText(messages []api.Message) string {
 	}
 	return ""
 }
+
+// TestAnotherReasonIsTheSameCall: a command run again with its reason reworded is still a repeat, and the
+// reason is no part of what the permission rules read.
+func TestAnotherReasonIsTheSameCall(t *testing.T) {
+	var g repeatGuard
+	same := api.ContentBlock{Content: []api.ContentBlock{{Type: "text", Text: "out"}}}
+	in := map[string]any{"command": "ls", "why": "Look around"}
+	g.observe("bash", in, same)
+	if got := g.observe("bash", map[string]any{"command": "ls", "why": "See the files"}, same); got != 1 {
+		t.Errorf("a reworded reason hid the repeat: %d", got)
+	}
+	if in["why"] != "Look around" {
+		t.Error("the call's own input was changed")
+	}
+	if got := RuleInput(in); got != "ls" {
+		t.Errorf("RuleInput = %q", got)
+	}
+}
