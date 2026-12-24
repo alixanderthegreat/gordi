@@ -20,11 +20,14 @@ func TestMessageAttachesTheVideoInIt(t *testing.T) {
 	loop := newScriptedLoop(&scriptedClient{}, nil)
 	events := loop.appendUserMessage(context.Background(), "what happens in "+path+"?")
 	msg := loop.Session.Messages[len(loop.Session.Messages)-1]
-	if len(msg.Content) != 2 || msg.Content[1].Type != "video" || len(msg.Content[1].Video.Frames) != 6 {
+	if len(msg.Content) != 3 || msg.Content[1].Type != "video" || len(msg.Content[1].Video.Frames) != 6 {
 		t.Fatalf("the message has %d blocks", len(msg.Content))
 	}
-	if len(events) != 1 || events[0].Type != TurnEventNote || !strings.Contains(events[0].Text, "clip.mkv: 3.0 s as 6 frames") {
+	if len(events) != 1 || events[0].Type != TurnEventNote || !strings.Contains(events[0].Text, "clip.mkv: 3.0 s as 6 frames") || !strings.Contains(events[0].Text, "it has no sound") {
 		t.Errorf("events = %+v", events)
+	}
+	if !strings.Contains(msg.Content[2].Text, "it has no sound") {
+		t.Errorf("the model is told %q", msg.Content[2].Text)
 	}
 	if est := EstimateTokens(loop.Session.Messages); est < msg.Content[1].Video.Tokens {
 		t.Errorf("EstimateTokens = %d, want the video counted", est)
