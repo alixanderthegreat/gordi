@@ -295,6 +295,13 @@ func (m Model) viewHelp() string {
 
 // --- /login -------------------------------------------------------------------
 
+// loginFlow is how far /login has got.
+type loginFlow struct {
+	cursor   int
+	provider string
+	key      textinput.Model
+}
+
 func (m Model) handleLoginProviderKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.Type {
 	case tea.KeyCtrlC:
@@ -302,19 +309,19 @@ func (m Model) handleLoginProviderKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeyEsc:
 		m.state = stateInput
 	case tea.KeyUp:
-		if m.loginCursor > 0 {
-			m.loginCursor--
+		if m.login.cursor > 0 {
+			m.login.cursor--
 		}
 	case tea.KeyDown:
-		if m.loginCursor < len(loginProviders)-1 {
-			m.loginCursor++
+		if m.login.cursor < len(loginProviders)-1 {
+			m.login.cursor++
 		}
 	case tea.KeyEnter:
-		if m.loginCursor < 0 || m.loginCursor >= len(loginProviders) {
+		if m.login.cursor < 0 || m.login.cursor >= len(loginProviders) {
 			return m, nil
 		}
-		m.loginProvider = loginProviders[m.loginCursor].id
-		m.loginCursor = 0
+		m.login.provider = loginProviders[m.login.cursor].id
+		m.login.cursor = 0
 		// Every provider signs in with an API key.
 		return m.startAPIKeyInput(), nil
 	}
@@ -328,7 +335,7 @@ func (m Model) startAPIKeyInput() Model {
 	ti.EchoMode = textinput.EchoPassword
 	ti.CharLimit = 512
 	ti.Focus()
-	m.loginKeyInput = ti
+	m.login.key = ti
 	m.state = stateLoginAPIKey
 	return m
 }
@@ -341,20 +348,20 @@ func (m Model) handleLoginAPIKeyKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.state = stateInput
 		return m, nil
 	case tea.KeyEnter:
-		key := strings.TrimSpace(m.loginKeyInput.Value())
+		key := strings.TrimSpace(m.login.key.Value())
 		if key == "" {
 			m.viewBuf += renderBlock(errorStyle, "API key cannot be empty.")
 			m.state = stateInput
 			m = m.refreshViewport()
 			return m, nil
 		}
-		if err := auth.SetProviderAPIKey(m.loginProvider, key); err != nil {
+		if err := auth.SetProviderAPIKey(m.login.provider, key); err != nil {
 			return m.handleLoginComplete(loginCompleteMsg{err: err})
 		}
-		return m.handleLoginComplete(loginCompleteMsg{provider: m.loginProvider, token: key, method: "api_key"})
+		return m.handleLoginComplete(loginCompleteMsg{provider: m.login.provider, token: key, method: "api_key"})
 	}
 	var cmd tea.Cmd
-	m.loginKeyInput, cmd = m.loginKeyInput.Update(msg)
+	m.login.key, cmd = m.login.key.Update(msg)
 	return m, cmd
 }
 
@@ -395,7 +402,7 @@ func (m Model) viewLoginProvider() string {
 		"",
 	}
 	for i, p := range loginProviders {
-		lines = append(lines, markedLine(i == m.loginCursor, p.name), statusStyle.Render("    "+p.desc))
+		lines = append(lines, markedLine(i == m.login.cursor, p.name), statusStyle.Render("    "+p.desc))
 	}
 	box := helpBoxStyle.Width(min(60, m.width-4)).Render(strings.Join(lines, "\n"))
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
@@ -403,14 +410,14 @@ func (m Model) viewLoginProvider() string {
 
 func (m Model) viewLoginAPIKey() string {
 	name := "Provider"
-	if r, size := utf8.DecodeRuneInString(m.loginProvider); size > 0 {
-		name = string(unicode.ToUpper(r)) + m.loginProvider[size:]
+	if r, size := utf8.DecodeRuneInString(m.login.provider); size > 0 {
+		name = string(unicode.ToUpper(r)) + m.login.provider[size:]
 	}
 	lines := []string{
 		pickerHeaderStyle.Render("Login — " + name + " API Key"),
 		"",
 		"  Paste your API key below (input is masked):",
-		"  " + m.loginKeyInput.View(),
+		"  " + m.login.key.View(),
 		"",
 		statusStyle.Render("  Enter to confirm  •  Esc to cancel"),
 	}
@@ -427,11 +434,10 @@ func (m Model) handleAskUserKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeyEsc, tea.KeyEnter:
 		answer := "" // Esc skips: the agent carries on without an answer
 		if msg.Type == tea.KeyEnter {
-			answer = strings.TrimSpace(m.askUserInput.Value())
+			answer = strings.TrimSpace(m.ask.input.Value())
 		}
-		reply := m.askUserReplyCh
-		m.askUserReplyCh = nil
-		m.askUserQuestion = ""
+		reply := m.ask.reply
+		m.ask = userQuestion{}
 		m.state = stateBusy
 		m.viewport.Height = m.viewportHeight()
 		m = m.refreshViewport()
@@ -441,10 +447,10 @@ func (m Model) handleAskUserKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			return nil
 		}
-		return m, tea.Batch(send, waitForStream(m.streamChan))
+		return m, tea.Batch(send, waitForStream(m.turn.events))
 	}
 	var cmd tea.Cmd
-	m.askUserInput, cmd = m.askUserInput.Update(msg)
+	m.ask.input, cmd = m.ask.input.Update(msg)
 	return m, cmd
 }
 
@@ -453,7 +459,7 @@ func (m Model) viewAskUser() string {
 	lines := []string{headerStyle.Render("Agent Question"), ""}
 
 	// A long question is cut to fit the screen; it's in the chat in full.
-	wrapped := strings.Split(typeset.Wrap(m.askUserQuestion, max(10, boxW-8)), "\n")
+	wrapped := strings.Split(typeset.Wrap(m.ask.question, max(10, boxW-8)), "\n")
 	cut := false
 	if room := m.height - 15; len(wrapped) > room {
 		wrapped, cut = wrapped[:max(1, room-1)], true
@@ -467,7 +473,7 @@ func (m Model) viewAskUser() string {
 
 	lines = append(lines,
 		"",
-		"  "+m.askUserInput.View(),
+		"  "+m.ask.input.View(),
 		"",
 		statusStyle.Render("  Enter to answer  •  Esc to skip  •  Ctrl+C to quit"),
 	)
@@ -507,12 +513,8 @@ func (m Model) handlePermissionKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	reply := m.permReplyCh
-	m.permReplyCh = nil
-	m.permToolName = ""
-	m.permToolInput = ""
-	m.permArgs = nil
-	m.permScroll = 0
+	reply := m.perm.reply
+	m.perm = permQuestion{}
 	m.state = stateBusy
 	m.viewport.Height = m.viewportHeight()
 	m = m.refreshViewport()
@@ -522,7 +524,7 @@ func (m Model) handlePermissionKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return nil
 	}
-	return m, tea.Batch(send, waitForStream(m.streamChan))
+	return m, tea.Batch(send, waitForStream(m.turn.events))
 }
 
 // --- the stream ---------------------------------------------------------------

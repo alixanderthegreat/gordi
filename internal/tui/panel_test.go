@@ -97,8 +97,8 @@ func TestDrawerOpensAboveTheInput(t *testing.T) {
 	if drawer < 0 || input < 0 || drawer > input {
 		t.Errorf("the drawer (line %d) isn't above the input (line %d)", drawer, input)
 	}
-	if !open.avatarTicking || shut.avatarTicking {
-		t.Errorf("gopher ticking: open %v, shut %v", open.avatarTicking, shut.avatarTicking)
+	if !open.avatar.ticking || shut.avatar.ticking {
+		t.Errorf("gopher ticking: open %v, shut %v", open.avatar.ticking, shut.avatar.ticking)
 	}
 }
 
@@ -108,7 +108,7 @@ func TestDrawerStaysShutWhenItDoesNotFit(t *testing.T) {
 	cfg := &runtime.Config{Model: "m", ProviderName: "openai"}
 	for _, size := range [][2]int{{50, 40}, {130, 14}} {
 		m := drawerModel(cfg, size[0], size[1], true)
-		if m.drawerShown() || m.avatarTicking || strings.Contains(ansi.Strip(m.View()), "Ctrl+P close") {
+		if m.drawerShown() || m.avatar.ticking || strings.Contains(ansi.Strip(m.View()), "Ctrl+P close") {
 			t.Errorf("%dx%d: the drawer showed", size[0], size[1])
 		}
 	}

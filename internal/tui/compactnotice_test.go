@@ -29,8 +29,8 @@ func TestCompactionShows(t *testing.T) {
 
 	send(runtime.TurnEvent{Type: runtime.TurnEventThinkingDelta, Text: "first a thought"})
 	send(runtime.TurnEvent{Type: runtime.TurnEventCompacting})
-	if !strings.Contains(m.activity, "Compacting") {
-		t.Errorf("activity while compacting: %q", m.activity)
+	if !strings.Contains(m.act.text, "Compacting") {
+		t.Errorf("activity while compacting: %q", m.act.text)
 	}
 	send(runtime.TurnEvent{Type: runtime.TurnEventCompacted, Text: "THE SUMMARY of what was done"})
 	send(runtime.TurnEvent{Type: runtime.TurnEventNote, Text: "the reply ended on a promise: nudged once"})

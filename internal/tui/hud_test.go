@@ -22,8 +22,8 @@ func hudModel(t *testing.T, tokens int, idle time.Duration) Model {
 	m.loop.Config.CompactionThreshold = runtime.DefaultCompactionThreshold
 	m.loop.Session.Messages = []api.Message{{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: strings.Repeat("x", tokens*4)}}}}
 	m.loop.Session.UpdatedAt = time.Now().Add(-idle)
-	m.inputTokens, m.cachedTokens, m.outputTokens, m.calls = 10031025, 9814336, 48013, 412
-	m.lastIn, m.lastCached = 45687, 45120
+	m.counts.in, m.counts.cached, m.counts.out, m.counts.calls = 10031025, 9814336, 48013, 412
+	m.counts.lastIn, m.counts.lastCached = 45687, 45120
 	m.gaugeSnap = m.loop.Gauge() // as the runtime would send it
 	return m
 }
@@ -43,19 +43,20 @@ func TestHUD(t *testing.T) {
 	}
 	busy := hudModel(t, 19100, 0)
 	busy.state = stateBusy
-	busy.inputTokens, busy.cachedTokens, busy.outputTokens, busy.calls, busy.lastIn, busy.lastCached = 74600, 54500, 4100, 6, 19100, 18900
+	busy.counts.in, busy.counts.cached, busy.counts.out, busy.counts.calls, busy.counts.lastIn, busy.counts.lastCached = 74600, 54500, 4100, 6, 19100, 18900
 	want = "default  │  context 19k / 86k  │  this turn: 6 calls, 73% cached  │  ["
 	if bar := plain(busy.renderStatusBar()); !strings.HasPrefix(bar, want) {
 		t.Errorf("busy bar\n got %q\nwant %q…", bar, want)
 	}
-	busy.lastCached = 0
+	busy.counts.lastCached = 0
 	if bar := plain(busy.renderStatusBar()); !strings.Contains(bar, ", last call cold") {
 		t.Errorf("cold request: %q", bar)
 	}
 	// A new turn starts with no counts until its first request: the last turn's aren't "this turn".
-	started := m.clearTurnCounts()
+	started := m
+	started.counts = turnCounts{}
 	started.state = stateBusy
-	if bar := plain(started.renderStatusBar()); strings.Contains(bar, "turn:") || started.calls+started.lastIn != 0 {
+	if bar := plain(started.renderStatusBar()); strings.Contains(bar, "turn:") || started.counts.calls+started.counts.lastIn != 0 {
 		t.Errorf("turn start: %q", bar)
 	}
 	// GORDI_HUD_DUMP=FILE writes the views for a look by eye.

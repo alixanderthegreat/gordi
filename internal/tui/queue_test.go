@@ -51,7 +51,7 @@ func TestEscKeepsWhatTheTurnShowed(t *testing.T) {
 	m.viewBuf = "You: look into it\n\n"
 	m.state = stateBusy
 	m.streamBuf = "  ✓ grep → notes.md:1:price is 150\nHalf an answer"
-	m.turnCancelled = true
+	m.turn.cancelled = true
 	mm, _ := m.Update(streamErrMsg{err: context.Canceled})
 	m = mm.(Model)
 	for _, want := range []string{"You: look into it", "✓ grep → notes.md:1:price is 150", "Half an answer", "Cancelled."} {

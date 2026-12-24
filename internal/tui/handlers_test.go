@@ -23,7 +23,7 @@ func readyModel(t *testing.T) Model {
 	if !m.ready {
 		t.Fatal("not ready after a size")
 	}
-	m.streamChan = make(chan runtime.TurnEvent)
+	m.turn.events = make(chan runtime.TurnEvent)
 	return m
 }
 
@@ -42,7 +42,7 @@ func TestStreamHandlers(t *testing.T) {
 
 	mm, c := m.onStreamThinking(streamThinkingMsg{text: "pondering"})
 	m = mm.(Model)
-	if c == nil || !m.hasStreamContent || plain(m.streamBuf) != "∴ thinking [Ctrl+T]\n" {
+	if c == nil || !m.turn.shown || plain(m.streamBuf) != "∴ thinking [Ctrl+T]\n" {
 		t.Errorf("thinking: %q", plain(m.streamBuf))
 	}
 	mm, _ = m.onStreamThinking(streamThinkingMsg{text: " more"})
@@ -53,19 +53,19 @@ func TestStreamHandlers(t *testing.T) {
 
 	mm, c = m.onStreamDelta(streamDeltaMsg{text: "Hello"})
 	m = mm.(Model)
-	if c == nil || !m.mdOpen || m.mdText != "Hello" || m.voice.reply != "Hello" || !strings.HasSuffix(m.streamBuf, "Hello") {
-		t.Errorf("delta: open %v text %q voice %q", m.mdOpen, m.mdText, m.voice.reply)
+	if c == nil || !m.block.open || m.block.text != "Hello" || m.voice.reply != "Hello" || !strings.HasSuffix(m.streamBuf, "Hello") {
+		t.Errorf("delta: open %v text %q voice %q", m.block.open, m.block.text, m.voice.reply)
 	}
 
 	long := strings.Repeat("x", 301)
 	mm, _ = m.onStreamTool(streamToolMsg{name: "bash", input: long, args: map[string]any{"command": long}})
 	m = mm.(Model)
-	if !m.avatarToolRunning || m.voice.reply != "" || m.mdOpen || !strings.Contains(plain(m.streamBuf), "  ◆ bash: "+long+moreMark+"\n") {
+	if !m.avatar.toolRunning || m.voice.reply != "" || m.block.open || !strings.Contains(plain(m.streamBuf), "  ◆ bash: "+long+moreMark+"\n") {
 		t.Errorf("tool start: %q", plain(m.streamBuf)[len(plain(m.streamBuf))-60:])
 	}
 	mm, _ = m.onStreamToolDone(streamToolDoneMsg{name: "bash", result: "ok"})
 	m = mm.(Model)
-	if m.avatarToolRunning || !strings.Contains(plain(m.streamBuf), "  ✓ bash → ok\n") {
+	if m.avatar.toolRunning || !strings.Contains(plain(m.streamBuf), "  ✓ bash → ok\n") {
 		t.Error("tool done")
 	}
 	mm, _ = m.onStreamToolDone(streamToolDoneMsg{name: "grep", result: "", failed: true})
@@ -82,7 +82,7 @@ func TestStreamHandlers(t *testing.T) {
 
 	mm, c = m.onStreamUsage(streamUsageMsg{inputTokens: 16974, outputTokens: 1234, cachedTokens: 16801, calls: 3, lastIn: 6000, lastCached: 5900})
 	m = mm.(Model)
-	if c == nil || m.inputTokens != 16974 || m.cachedTokens != 16801 || m.outputTokens != 1234 || m.calls != 3 || m.lastIn != 6000 || m.lastCached != 5900 {
+	if c == nil || m.counts.in != 16974 || m.counts.cached != 16801 || m.counts.out != 1234 || m.counts.calls != 3 || m.counts.lastIn != 6000 || m.counts.lastCached != 5900 {
 		t.Error("usage")
 	}
 	mm, c = m.onStreamWarn(streamWarnMsg{text: "careful"})
@@ -92,11 +92,11 @@ func TestStreamHandlers(t *testing.T) {
 	}
 
 	cancelled := false
-	m.streamCancel = func() { cancelled = true }
+	m.turn.cancel = func() { cancelled = true }
 	mm, _ = m.onStreamDone(streamDoneMsg{})
 	m = mm.(Model)
 	v := plain(m.viewBuf)
-	if m.state != stateInput || m.streamBuf != "" || m.hasStreamContent || m.streamCancel != nil || cancelled ||
+	if m.state != stateInput || m.streamBuf != "" || m.turn.shown || m.turn.cancel != nil || cancelled ||
 		!strings.Contains(v, "turn: 3 calls read 16k (98% cached), wrote 1.2k") || !strings.Contains(v, "✓ bash → ok") {
 		t.Errorf("done: %q", v[max(0, len(v)-200):])
 	}
@@ -109,17 +109,17 @@ func TestStreamHandlers(t *testing.T) {
 
 func TestStreamErrAndCompact(t *testing.T) {
 	m := readyModel(t)
-	m.state, m.streamBuf, m.hasStreamContent = stateBusy, "partial answer", true
+	m.state, m.streamBuf, m.turn.shown = stateBusy, "partial answer", true
 	mm, c := m.onStreamErr(streamErrMsg{err: errors.New("boom")})
 	m = mm.(Model)
 	v := plain(m.viewBuf)
-	if c != nil || m.state != stateInput || m.streamBuf != "" || m.mdOpen || !strings.Contains(v, "partial answer\n\n") || !strings.Contains(v, "Error: boom") {
+	if c != nil || m.state != stateInput || m.streamBuf != "" || m.block.open || !strings.Contains(v, "partial answer\n\n") || !strings.Contains(v, "Error: boom") {
 		t.Errorf("error: %q", v)
 	}
-	m.state, m.turnCancelled = stateBusy, true
+	m.state, m.turn.cancelled = stateBusy, true
 	mm, _ = m.onStreamErr(streamErrMsg{err: errors.New("context canceled")})
 	m = mm.(Model)
-	if !strings.Contains(plain(m.viewBuf), "Cancelled.") || strings.Contains(plain(m.viewBuf), "context canceled") || m.turnCancelled {
+	if !strings.Contains(plain(m.viewBuf), "Cancelled.") || strings.Contains(plain(m.viewBuf), "context canceled") || m.turn.cancelled {
 		t.Error("cancelled")
 	}
 	mm, _ = m.onCompactDone(compactDoneMsg{summary: "we did X"})
@@ -137,14 +137,14 @@ func TestAsksAndTicks(t *testing.T) {
 	reply := make(chan runtime.PermDecision, 1)
 	mm, c := m.onPermAsk(streamPermAskMsg{name: "bash", input: "ls", args: map[string]any{"command": "ls"}, reply: reply})
 	m = mm.(Model)
-	if c != nil || m.state != statePermission || m.permToolName != "bash" || m.permToolInput != "ls" || m.permReplyCh != reply || m.viewport.Height != m.height-8 {
+	if c != nil || m.state != statePermission || m.perm.tool != "bash" || m.perm.input != "ls" || m.perm.reply != reply || m.viewport.Height != m.height-8 {
 		t.Errorf("perm ask: %+v", m.state)
 	}
 	ask := make(chan string, 1)
 	mm, _ = m.onAskUser(streamAskUserMsg{question: "which one?", reply: ask})
 	m = mm.(Model)
-	if m.state != stateAskUser || m.askUserQuestion != "which one?" || m.askUserReplyCh != ask || m.askUserInput.Placeholder != "Type your answer and press Enter..." ||
-		m.askUserInput.CharLimit != 2048 || !m.askUserInput.Focused() || !strings.Contains(plain(m.viewBuf), "Gordi asks: which one?") || m.viewport.Height < 3 {
+	if m.state != stateAskUser || m.ask.question != "which one?" || m.ask.reply != ask || m.ask.input.Placeholder != "Type your answer and press Enter..." ||
+		m.ask.input.CharLimit != 2048 || !m.ask.input.Focused() || !strings.Contains(plain(m.viewBuf), "Gordi asks: which one?") || m.viewport.Height < 3 {
 		t.Errorf("ask: %q", plain(m.viewBuf))
 	}
 	m.state = stateInput
@@ -183,9 +183,9 @@ func TestKeysBusy(t *testing.T) {
 		t.Errorf("interjection shown: %q", plain(m.streamBuf))
 	}
 	called := false
-	m.streamCancel = func() { called = true }
+	m.turn.cancel = func() { called = true }
 	mm, _ = m.handleKey(key(tea.KeyEsc))
-	if !called || !mm.(Model).turnCancelled {
+	if !called || !mm.(Model).turn.cancelled {
 		t.Error("esc cancels the turn")
 	}
 	if _, c := m.handleKey(key(tea.KeyCtrlC)); !isQuit(c) {

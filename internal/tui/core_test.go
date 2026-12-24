@@ -76,12 +76,12 @@ func TestSubmitAndTurn(t *testing.T) {
 	mm, c := m.handleSubmit()
 	m = mm.(Model)
 	v := plain(m.viewBuf)
-	if m.state != stateBusy || c == nil || m.streamChan == nil || m.streamCancel == nil || m.turnCancelled ||
+	if m.state != stateBusy || c == nil || m.turn.events == nil || m.turn.cancel == nil || m.turn.cancelled ||
 		!strings.Contains(v, "Attached shot.png") || !strings.Contains(v, "huge.png is over 8 MB, not attached") || !strings.HasSuffix(strings.TrimRight(v, " "), "Gordi:") {
 		t.Errorf("turn: %q", v[max(0, len(v)-200):])
 	}
-	m.streamCancel()
-	for range m.streamChan { // the turn ends, the channel closes
+	m.turn.cancel()
+	for range m.turn.events { // the turn ends, the channel closes
 	}
 }
 
@@ -101,8 +101,8 @@ func TestUpdateAfterTurn(t *testing.T) {
 	if m.state != stateBusy || !strings.Contains(plain(m.viewBuf), "Gordi finished before reading your message - sending it now.") {
 		t.Errorf("leftover interjection: %v", m.state)
 	}
-	m.streamCancel()
-	for range m.streamChan {
+	m.turn.cancel()
+	for range m.turn.events {
 	}
 	if mm, c := m.Update(struct{ x int }{}); c != nil || mm == nil {
 		t.Error("an unknown message")
@@ -127,8 +127,8 @@ func TestViews(t *testing.T) {
 		t.Errorf("status bar %q, want the mode first", got)
 	}
 	m.width = 400 // room for the whole bar
-	m.inputTokens, m.cachedTokens, m.outputTokens, m.state, m.queued = 16974, 16801, 1234, stateBusy, ""
-	m.calls, m.lastIn, m.lastCached = 3, 6000, 5940
+	m.counts.in, m.counts.cached, m.counts.out, m.state, m.queued = 16974, 16801, 1234, stateBusy, ""
+	m.counts.calls, m.counts.lastIn, m.counts.lastCached = 3, 6000, 5940
 	bar := plain(m.renderStatusBar())
 	if !strings.HasPrefix(bar, "⚡ bypass  │  this turn: 3 calls, 98% cached  │  ") || !strings.HasSuffix(bar, "  │  [openai] m") || m.hints() != "Esc=stop  Enter=tell Gordi now" {
 		t.Errorf("status %q", bar)

@@ -15,6 +15,13 @@ import (
 
 type avatarState int
 
+// avatarMotion is where the avatar's animation has got to.
+type avatarMotion struct {
+	frame       int
+	ticking     bool
+	toolRunning bool
+}
+
 const (
 	avatarIdle     avatarState = iota // waiting for you to type: it blinks now and then
 	avatarThinking                    // the model is working: eyes drift side to side
@@ -64,7 +71,7 @@ func (m Model) avatarNow() avatarState {
 		return avatarAsking
 	case m.voice.speaker != nil && m.voice.speaker.Speaking():
 		return avatarSpeaking
-	case m.state == stateBusy && m.avatarToolRunning:
+	case m.state == stateBusy && m.avatar.toolRunning:
 		return avatarTool
 	case m.state == stateBusy:
 		return avatarThinking
@@ -75,19 +82,19 @@ func (m Model) avatarNow() avatarState {
 // startAvatar arms the tick when the drawer shows and isn't already ticking; a shut drawer costs
 // no ticks.
 func (m Model) startAvatar() (Model, tea.Cmd) {
-	if !m.drawerShown() || m.avatarTicking {
+	if !m.drawerShown() || m.avatar.ticking {
 		return m, nil
 	}
-	m.avatarTicking = true
+	m.avatar.ticking = true
 	return m, avatarTickCmd()
 }
 
 func (m Model) onAvatarTick() (Model, tea.Cmd) {
 	if !m.drawerShown() {
-		m.avatarTicking = false
+		m.avatar.ticking = false
 		return m, nil
 	}
-	m.avatarFrame++
+	m.avatar.frame++
 	return m, avatarTickCmd()
 }
 
@@ -181,7 +188,7 @@ func renderAvatar(s avatarState, frame int) []string {
 func (m Model) renderDrawer() string {
 	const rows, colWidth = drawerRows - 1, 26
 	lines := make([]string, rows)
-	for i, g := range renderAvatar(m.avatarNow(), m.avatarFrame) {
+	for i, g := range renderAvatar(m.avatarNow(), m.avatar.frame) {
 		lines[i] = g + strings.Repeat(" ", max(avatarCols-ansi.StringWidth(g), 0))
 	}
 	info := m.panelInfo()

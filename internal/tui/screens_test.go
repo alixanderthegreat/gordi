@@ -140,8 +140,8 @@ func TestLogin(t *testing.T) {
 	m = mm.(Model)
 	mm, _ = m.handleLoginProviderKey(key(tea.KeyDown))
 	m = mm.(Model)
-	if m.loginCursor != 1 {
-		t.Errorf("cursor %d", m.loginCursor)
+	if m.login.cursor != 1 {
+		t.Errorf("cursor %d", m.login.cursor)
 	}
 	view := ansi.Strip(m.viewLoginProvider())
 	if !strings.Contains(view, "Login — Choose Provider") || !strings.Contains(view, "▶ OpenAI") || !strings.Contains(view, "  Anthropic") {
@@ -149,25 +149,25 @@ func TestLogin(t *testing.T) {
 	}
 	mm, _ = m.handleLoginProviderKey(key(tea.KeyEnter))
 	m = mm.(Model)
-	if m.loginProvider != "openai" || m.state != stateLoginAPIKey || m.loginCursor != 0 || m.loginKeyInput.Placeholder != "Paste API key and press Enter..." ||
-		m.loginKeyInput.CharLimit != 512 || !m.loginKeyInput.Focused() {
-		t.Errorf("key input %+v", m.loginKeyInput)
+	if m.login.provider != "openai" || m.state != stateLoginAPIKey || m.login.cursor != 0 || m.login.key.Placeholder != "Paste API key and press Enter..." ||
+		m.login.key.CharLimit != 512 || !m.login.key.Focused() {
+		t.Errorf("key input %+v", m.login.key)
 	}
 	if v := ansi.Strip(m.viewLoginAPIKey()); !strings.Contains(v, "Login — Openai API Key") || !strings.Contains(v, "Paste your API key below (input is masked):") || !strings.Contains(v, "Enter to confirm  •  Esc to cancel") {
 		t.Errorf("key view:\n%s", v)
 	}
-	m.loginProvider = ""
+	m.login.provider = ""
 	if v := ansi.Strip(m.viewLoginAPIKey()); !strings.Contains(v, "Login — Provider API Key") {
 		t.Errorf("no provider: %s", v)
 	}
-	m.loginProvider = "openai"
+	m.login.provider = "openai"
 
 	mm, _ = m.handleLoginAPIKeyKey(key(tea.KeyEnter))
 	if mm.(Model).state != stateInput || !strings.Contains(ansi.Strip(mm.(Model).viewBuf), "API key cannot be empty.") {
 		t.Error("empty key")
 	}
 	m.state = stateLoginAPIKey
-	m.loginKeyInput.SetValue("  sk-test  ")
+	m.login.key.SetValue("  sk-test  ")
 	mm, _ = m.handleLoginAPIKeyKey(key(tea.KeyEnter))
 	m = mm.(Model)
 	if m.cfg.ProviderName != "openai" || m.cfg.APIKey != "sk-test" || m.cfg.AuthMethod != "api_key" || m.cfg.Model != "gpt-4o" || m.loop.Config.Model != "gpt-4o" ||
@@ -206,11 +206,11 @@ func TestAskUserKeys(t *testing.T) {
 		reply := make(chan string, 1)
 		stream := make(chan runtime.TurnEvent)
 		close(stream)
-		m.askUserReplyCh, m.askUserQuestion, m.streamChan, m.state = reply, "which?", stream, stateAskUser
-		m.askUserInput.SetValue("  blue ")
+		m.ask.reply, m.ask.question, m.turn.events, m.state = reply, "which?", stream, stateAskUser
+		m.ask.input.SetValue("  blue ")
 		mm, cmd := m.handleAskUserKey(c.k)
 		m2 := mm.(Model)
-		if m2.state != stateBusy || m2.askUserReplyCh != nil || m2.askUserQuestion != "" {
+		if m2.state != stateBusy || m2.ask.reply != nil || m2.ask.question != "" {
 			t.Errorf("%v: state", c.k)
 		}
 		msgs := batchMsgs(t, cmd, 2)
@@ -224,7 +224,7 @@ func TestAskUserKeys(t *testing.T) {
 	if _, c := m.handleAskUserKey(key(tea.KeyCtrlC)); !isQuit(c) {
 		t.Error("ctrl+c")
 	}
-	m.askUserQuestion = strings.Repeat("word ", 400)
+	m.ask.question = strings.Repeat("word ", 400)
 	m.height = 20
 	v := ansi.Strip(m.viewAskUser())
 	if !strings.Contains(v, "Agent Question") || !strings.Contains(v, "… the whole question is in the chat above") || !strings.Contains(v, "Enter to answer  •  Esc to skip  •  Ctrl+C to quit") {
@@ -241,14 +241,14 @@ func TestPermissionKeys(t *testing.T) {
 		reply := make(chan runtime.PermDecision, 1)
 		stream := make(chan runtime.TurnEvent)
 		close(stream)
-		m.permReplyCh, m.permToolName, m.permToolInput, m.permArgs, m.permScroll, m.streamChan, m.state = reply, "bash", "ls", map[string]any{"command": "ls"}, 3, stream, statePermission
+		m.perm.reply, m.perm.tool, m.perm.input, m.perm.args, m.perm.scroll, m.turn.events, m.state = reply, "bash", "ls", map[string]any{"command": "ls"}, 3, stream, statePermission
 		k := runeKey(c.k)
 		if c.k == "esc" {
 			k = key(tea.KeyEsc)
 		}
 		mm, cmd := m.handlePermissionKey(k)
 		m2 := mm.(Model)
-		if m2.state != stateBusy || m2.permReplyCh != nil || m2.permToolName != "" || m2.permToolInput != "" || m2.permArgs != nil || m2.permScroll != 0 {
+		if m2.state != stateBusy || m2.perm.reply != nil || m2.perm.tool != "" || m2.perm.input != "" || m2.perm.args != nil || m2.perm.scroll != 0 {
 			t.Errorf("%s: fields not cleared", c.k)
 		}
 		batchMsgs(t, cmd, 2)

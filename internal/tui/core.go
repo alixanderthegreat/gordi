@@ -6,11 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -88,99 +86,69 @@ type (
 
 // Model is the Bubble Tea model for the whole TUI.
 type Model struct {
+	loop *runtime.ConversationLoop
+	cfg  *runtime.Config
+
 	// Screen and size.
 	state         appState
 	width, height int
 	ready         bool // a size has arrived
 
-	// Widgets.
-	viewport viewport.Model
-	textarea textarea.Model
-	mode     string   // the mark the box is in (mode.go), "" for none
-	pastes   []string // the long pastes whose tokens are in the box (paste.go)
-	spinner  spinner.Model
-	complete emojiComplete
-	suggest  nextSuggestion
-
-	// The avatar panel.
-	avatarFrame       int
-	drawerOpen        bool
-	lastAnswer        string // the last finished answer as written, for Ctrl+Y (copy.go)
-	avatarTicking     bool
-	avatarToolRunning bool
-
-	// Input.
-	searching    bool // a search is out (search.go)
-	history      *inputHistory
-	pickerCursor int
+	// The input box.
+	textarea  textarea.Model
+	mode      string   // the mark the box is in (mode.go), "" for none
+	pastes    []string // the long pastes whose tokens are in the box (paste.go)
+	complete  emojiComplete
+	suggest   nextSuggestion
+	history   *inputHistory
+	searching bool   // a search is out (search.go)
+	queued    string // a command typed mid-turn, run when it ends
 
 	// The chat: finished turns, then the turn streaming in.
-	viewBuf   string
-	streamBuf string
-	chatText  string    // the two as the viewport has them: wrapped, with their softBreaks
-	sel       selection // what the mouse has marked (select.go)
+	viewport   viewport.Model
+	viewBuf    string
+	streamBuf  string
+	chatText   string // the two as the viewport has them: wrapped, with their softBreaks
+	md         *typeset.Blocks
+	wrapped    *typeset.Cache
+	block      openBlock // the markdown still being written
+	lastAnswer string    // the last finished answer as written, for Ctrl+Y (copy.go)
+	sel        selection // what the mouse has marked (select.go)
 
-	// The activity row.
-	activity      string
-	activityKey   string
-	activitySince time.Time
-	activityTimed bool
-	notice        string // what the mouse just copied, shown there for a moment (copy.go)
-	noticeN       int
+	// The running turn, and the row under the chat that says what it does.
+	turn      runningTurn
+	act       activityState
+	spinner   spinner.Model
+	notice    copyNotice
+	counts    turnCounts           // this turn's while it runs, else the last one's
+	gaugeSnap runtime.ContextGauge // the context gauge as last taken where nothing was changing the loop (hud.go)
 
-	// Markdown rendering of streamed text.
-	md      *typeset.Blocks
-	wrapped *typeset.Cache
-	mdOpen  bool
-	mdStart int
-	mdText  string
+	// What can take the screen or the box over.
+	perm         permQuestion
+	ask          userQuestion
+	login        loginFlow
+	pickerCursor int
+	helpScroll   int // the first help row shown, when help is taller than the screen
 
-	// Token counts.
-	// The turn's token counts (this one while it runs, else the last): sums over its requests, how
-	// many there were, and the latest request's own prompt and cache hit (hud.go).
-	inputTokens  int
-	outputTokens int
-	cachedTokens int
-	calls        int
-	lastIn       int
-	lastCached   int
-	// gaugeSnap is the context gauge as last taken where nothing was changing the loop (hud.go).
-	gaugeSnap runtime.ContextGauge
+	// Ctrl+O and Ctrl+T.
+	detail   detailView
+	tools    []toolEntry
+	thoughts []string // each thinking block seen this run
+	thinking bool     // the latest stream event was thinking: more goes in the same block
 
-	// The running turn.
-	hasStreamContent bool
-	streamChan       chan runtime.TurnEvent
-	streamCancel     context.CancelFunc
-	turnCancelled    bool
+	// The avatar's drawer.
+	avatar     avatarMotion
+	drawerOpen bool
 
-	// A pending permission question.
-	permToolName  string
-	permToolInput string
-	permArgs      map[string]any
-	permScroll    int
-	permReplyCh   chan runtime.PermDecision
+	voice *voiceState
+}
 
-	// A pending ask_user question.
-	askUserQuestion string
-	askUserReplyCh  chan string
-	askUserInput    textinput.Model
-
-	// The /login flow.
-	loginCursor   int
-	loginProvider string
-	loginKeyInput textinput.Model
-
-	voice      *voiceState
-	tools      []toolEntry
-	details    detailKind // the full-screen view open over the chat, if any (Ctrl+O, Ctrl+T)
-	thoughts   []string   // each thinking block seen this run, for Ctrl+T
-	thinking   bool       // the latest stream event was thinking: more goes in the same block
-	helpScroll int        // the first help row shown, when help is taller than the screen
-	detailVP   viewport.Model
-	detailText string // its text
-	queued     string // a command typed mid-turn, run when it ends
-	loop       *runtime.ConversationLoop
-	cfg        *runtime.Config
+// runningTurn is the turn going on, or the "!" command; empty between them.
+type runningTurn struct {
+	shown     bool // something of it is on the screen
+	events    chan runtime.TurnEvent
+	cancel    context.CancelFunc
+	cancelled bool
 }
 
 // newInput builds the message box with its word-wise key bindings.
@@ -319,8 +287,8 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case selectedMsg:
 		return m.onSelected(msg)
 	case noticeOverMsg:
-		if msg.n == m.noticeN {
-			m.notice = ""
+		if msg.n == m.notice.n {
+			m.notice.text = ""
 		}
 		return m, nil
 	case suggestionMsg:
@@ -424,16 +392,13 @@ func (m Model) startTurn(text string) (tea.Model, tea.Cmd) {
 
 	m.viewBuf += assistantLabelStyle.Render("Gordi") + ": "
 	m.state = stateBusy
-	m.hasStreamContent = false
 	// The counts are the turn's own from its first request: until then the bar shows none,
 	// not the last turn's under "this turn".
-	m = m.clearTurnCounts()
+	m.counts = turnCounts{}
 
 	ch := make(chan runtime.TurnEvent, 64)
 	ctx, cancel := context.WithCancel(context.Background())
-	m.streamChan = ch
-	m.streamCancel = cancel
-	m.turnCancelled = false
+	m.turn = runningTurn{events: ch, cancel: cancel}
 
 	loop := m.loop
 	go func() {
@@ -461,7 +426,7 @@ func (m Model) view() string {
 	if !m.ready {
 		return "Initializing…\n"
 	}
-	if m.details != noDetails {
+	if m.detail.kind != noDetails {
 		return m.viewDetails()
 	}
 	switch m.state {
@@ -703,7 +668,7 @@ func (m Model) refreshViewport() Model {
 	if width > 0 {
 		content = m.wrapped.Wrap(content, width)
 	}
-	if m.details == noDetails {
+	if m.detail.kind == noDetails {
 		m = m.keepSelection(m.chatText, content)
 	}
 	m.chatText = content

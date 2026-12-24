@@ -49,8 +49,8 @@ type selectScrollMsg struct{}
 // pane is the text the mouse is over: its viewport, its rows, and the screen row it starts on.
 func (m *Model) pane() (vp *viewport.Model, text string, top int, ok bool) {
 	switch {
-	case m.details != noDetails:
-		return &m.detailVP, m.detailText, 1, true
+	case m.detail.kind != noDetails:
+		return &m.detail.vp, m.detail.text, 1, true
 	case m.state == stateInput || m.state == stateBusy || m.state == stateAskUser:
 		return &m.viewport, m.chatText, 0, true
 	}
@@ -62,8 +62,8 @@ func (m Model) onMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	vp, text, top, ok := m.pane()
 	if msg.Button != tea.MouseButtonLeft && msg.Action != tea.MouseActionRelease {
 		var cmd tea.Cmd
-		if m.details != noDetails {
-			m.detailVP, cmd = m.detailVP.Update(msg)
+		if m.detail.kind != noDetails {
+			m.detail.vp, cmd = m.detail.vp.Update(msg)
 		} else {
 			m.viewport, cmd = m.viewport.Update(msg)
 		}

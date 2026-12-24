@@ -37,7 +37,7 @@ func TestAReasonLeadsTheCommand(t *testing.T) {
 
 // TestPermissionLeadsWithTheCommand: the reason is the model's word, so it comes after what it would run.
 func TestPermissionLeadsWithTheCommand(t *testing.T) {
-	m := Model{width: 80, permToolName: "bash", permArgs: map[string]any{"command": "rm -r build", "why": "Look around"}}
+	m := Model{width: 80, perm: permQuestion{tool: "bash", args: map[string]any{"command": "rm -r build", "why": "Look around"}}}
 	lines := m.permBodyLines()
 	if ansi.Strip(lines[0]) != "rm -r build" || !strings.Contains(ansi.Strip(lines[len(lines)-1]), "Look around") {
 		t.Errorf("the question shows %q", lines)

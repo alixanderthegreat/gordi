@@ -28,7 +28,7 @@ func TestToolDetailsHaveItAll(t *testing.T) {
 
 	mm, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
 	m = mm.(Model)
-	if m.details != detailTools {
+	if m.detail.kind != detailTools {
 		t.Fatal("Ctrl+O should open the details")
 	}
 	log := ansi.Strip(renderToolLog(m.tools))
@@ -36,7 +36,7 @@ func TestToolDetailsHaveItAll(t *testing.T) {
 		t.Errorf("details missing the whole command or output")
 	}
 	mm, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if mm.(Model).details != noDetails {
+	if mm.(Model).detail.kind != noDetails {
 		t.Errorf("Esc should close the details, not cancel the turn")
 	}
 }
@@ -56,11 +56,11 @@ func TestCtrlTShowsTheThinking(t *testing.T) {
 	send(tea.WindowSizeMsg{Width: 100, Height: 30})
 
 	key(tea.KeyCtrlT)
-	if m.details != detailThinking || !strings.Contains(ansi.Strip(m.View()), "No thinking yet") {
-		t.Fatalf("Ctrl+T with no thinking: details %d\n%s", m.details, ansi.Strip(m.View()))
+	if m.detail.kind != detailThinking || !strings.Contains(ansi.Strip(m.View()), "No thinking yet") {
+		t.Fatalf("Ctrl+T with no thinking: details %d\n%s", m.detail.kind, ansi.Strip(m.View()))
 	}
 	key(tea.KeyCtrlT)
-	if m.details != noDetails {
+	if m.detail.kind != noDetails {
 		t.Fatal("a second Ctrl+T should close it")
 	}
 
@@ -88,11 +88,11 @@ func TestCtrlTShowsTheThinking(t *testing.T) {
 	}
 
 	key(tea.KeyCtrlO)
-	if m.details != detailTools || !strings.Contains(ansi.Strip(m.View()), "Tool calls") {
+	if m.detail.kind != detailTools || !strings.Contains(ansi.Strip(m.View()), "Tool calls") {
 		t.Errorf("Ctrl+O in the thinking view should switch to the tool calls")
 	}
 	key(tea.KeyCtrlT)
-	if m.details != detailThinking {
+	if m.detail.kind != detailThinking {
 		t.Errorf("Ctrl+T in the tool calls should switch back")
 	}
 	for _, line := range strings.Split(ansi.Strip(m.View()), "\n") {
@@ -101,7 +101,7 @@ func TestCtrlTShowsTheThinking(t *testing.T) {
 		}
 	}
 	key(tea.KeyEsc)
-	if m.details != noDetails || m.state != stateBusy {
+	if m.detail.kind != noDetails || m.state != stateBusy {
 		t.Errorf("Esc should close the view and leave the turn running")
 	}
 }
