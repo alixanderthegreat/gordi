@@ -234,7 +234,7 @@ func (loop *ConversationLoop) recordLoop(events chan<- TurnEvent, req api.Create
 
 // stoppedLoop handles a reply stopped for looping: written down, counted, kept out of the history
 // but for a note, and retried with the model told why, as a failed call is.
-func (loop *ConversationLoop) stoppedLoop(events chan<- TurnEvent, req api.CreateMessageRequest, turn turnStream, start time.Time, invalidStreak *int) (string, int, int, int, error) {
+func (loop *ConversationLoop) stoppedLoop(events chan<- TurnEvent, req api.CreateMessageRequest, turn turnStream, start time.Time, invalidStreak *int) (response, error) {
 	loop.stats.loopsCaught++
 	loop.recordLoop(events, req, turn.reply)
 	loop.emitRun(start, turn.firstOut, turn.usage, turn.inputTokens, turn.cachedTokens, "loop", "loop", 0, countImages(req.Messages))
@@ -243,11 +243,11 @@ func (loop *ConversationLoop) stoppedLoop(events chan<- TurnEvent, req api.Creat
 	*invalidStreak++
 	if *invalidStreak > maxKronkRetries {
 		events <- TurnEvent{Type: TurnEventError, Err: fmt.Errorf("the model's reply failed %d times in a row (the last went round in a loop)", *invalidStreak)}
-		return "", 0, 0, 0, nil
+		return response{}, nil
 	}
 	loop.Session.Messages = append(loop.Session.Messages,
 		api.Message{Role: "assistant", Content: []api.ContentBlock{{Type: "text", Text: loopStoppedNote}}},
 		api.Message{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: loopHint}}},
 	)
-	return stopRetry, turn.inputTokens, 0, turn.cachedTokens, nil
+	return response{stop: stopRetry, in: turn.inputTokens, cached: turn.cachedTokens}, nil
 }
