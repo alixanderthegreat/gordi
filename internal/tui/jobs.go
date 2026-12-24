@@ -88,10 +88,16 @@ func shownResult(name, result string) string {
 	return result
 }
 
+// wholeScreen is what a screenshot with no window named takes.
+const wholeScreen = "the whole screen"
+
 // toolStart is a tool call's lines in the chat: its name and input, or, for a command the model gave a reason
 // for, the reason, with the command dimmed under it. input is the call's summary, already cut.
 func toolStart(name string, args map[string]any, input string) string {
 	why := callWhy(name, args)
+	if name == "screenshot" && input == "" {
+		input = wholeScreen
+	}
 	if why == "" {
 		return toolRunningStyle.Render("  ◆ " + toolLabel(name, args) + ": " + input)
 	}

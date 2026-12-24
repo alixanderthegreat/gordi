@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -114,6 +115,7 @@ func (m Model) deletePaste(msg tea.KeyMsg) (Model, bool) {
 type clipboardMsg struct {
 	text, picture string
 	err           error
+	doing         string // what failed with err, when it wasn't pasting
 }
 
 // readClipboard is a var for tests.
@@ -125,13 +127,22 @@ func (m Model) onClipboard(msg clipboardMsg) (tea.Model, tea.Cmd) {
 	case m.state != stateInput && m.state != stateBusy:
 		return m, nil
 	case msg.err != nil:
-		return m.sayErr("Couldn't paste: " + msg.err.Error())
+		return m.sayErr("Couldn't " + cmp.Or(msg.doing, "paste") + ": " + msg.err.Error())
 	case msg.picture != "":
 		return m.onPaste(msg.picture + " ")
 	case msg.text == "":
 		return m.say("The clipboard has no text or picture on it.")
 	}
 	return m.onPaste(msg.text)
+}
+
+// takeScreenshot is a var for tests. A screenshot goes in the box as a pasted picture does.
+var takeScreenshot = func(window string) tea.Msg {
+	path, _, err := tools.Screenshot(window)
+	if err != nil {
+		return clipboardMsg{err: err, doing: "take the screenshot"}
+	}
+	return clipboardMsg{picture: path}
 }
 
 func clipboardNow() tea.Msg {

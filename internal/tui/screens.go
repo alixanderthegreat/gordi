@@ -181,6 +181,7 @@ var helpCommands = []helpSection{
 		{"/compact", "summarise older history to free context"},
 		{"/session list|save|load", "saved sessions: save [name], load <name>"},
 		{"/jobs [stop N]", "commands running in the background"},
+		{"/screenshot [window]", "put a picture of the screen, or of one window, in your message"},
 		{"/help", "this panel"},
 		{"/exit or /quit", "leave Gordi"},
 	}},

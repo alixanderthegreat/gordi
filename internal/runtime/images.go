@@ -63,6 +63,22 @@ func (loop *ConversationLoop) readImage(path string) api.ContentBlock {
 	}
 }
 
+// takeScreenshot is the screenshot tool's result: a line saying what it is, and the picture.
+func (loop *ConversationLoop) takeScreenshot(window string) api.ContentBlock {
+	path, about, err := tools.Screenshot(window)
+	if err != nil {
+		return textResult("Error: screenshot: "+err.Error(), true)
+	}
+	block, size, err := tools.LoadImage(path)
+	if err != nil {
+		return textResult("Error: screenshot: "+err.Error(), true)
+	}
+	loop.emitImage("screenshot", path, size)
+	result := textResult(about, false)
+	result.Content = append(result.Content, block)
+	return result
+}
+
 func (loop *ConversationLoop) emitImage(source, path string, size int) {
 	loop.Telemetry.Send("gordi_image", map[string]any{
 		"session": loop.Session.ID,
