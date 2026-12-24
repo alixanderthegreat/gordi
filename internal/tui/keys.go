@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/alixanderthegreat/gordi/internal/tools"
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // handleKey is every key outside the details view: the shortcuts first, then the screen that's
@@ -188,7 +189,7 @@ func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// Typing: keep a recalled entry's draft, and type an unsteady emoji as its shortcode.
 	m.history.Reset()
 	if msg.Type == tea.KeyRunes {
-		msg.Runes = []rune(steadyText(string(msg.Runes)))
+		msg.Runes = []rune(typeset.SteadyText(string(msg.Runes)))
 	}
 	m.textarea, cmd = m.textarea.Update(msg)
 	m = m.takeMode()

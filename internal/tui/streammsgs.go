@@ -8,6 +8,8 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // streammsgs.go: what update does with each message - the terminal's size, mouse and keys, and the
@@ -76,6 +78,19 @@ func (m Model) onStreamDelta(msg streamDeltaMsg) (tea.Model, tea.Cmd) {
 	m.voice.reply += msg.text
 	m = m.refreshViewport()
 	return m, waitForStream(m.streamChan)
+}
+
+// closeMarkdown renders the text block that was streaming, in place, now that it's complete.
+func (m Model) closeMarkdown() Model {
+	if !m.mdOpen {
+		return m
+	}
+	m.mdOpen = false
+	if m.mdStart <= len(m.streamBuf) {
+		m.streamBuf = m.streamBuf[:m.mdStart] + m.md.Mark(m.mdText)
+	}
+	m.mdText = ""
+	return m
 }
 
 // onStreamThinking keeps reasoning text for Ctrl+T, with one line in the transcript for each
@@ -286,7 +301,7 @@ func (m Model) onShellDone(msg shellDoneMsg) (tea.Model, tea.Cmd) {
 	cancelled := m.turnCancelled
 	m.streamCancel, m.turnCancelled = nil, false
 	m.loop.NoteShellCommand(msg.command, msg.output, msg.err)
-	if out := printable(strings.TrimRight(msg.output, "\n")); out != "" {
+	if out := typeset.Printable(strings.TrimRight(msg.output, "\n")); out != "" {
 		m.viewBuf += out + "\n"
 	}
 	if msg.err != nil {

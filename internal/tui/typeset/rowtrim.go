@@ -1,4 +1,4 @@
-package tui
+package typeset
 
 import "strings"
 
@@ -8,8 +8,8 @@ import "strings"
 // changing what shows. Spaces under a background colour (the status bar, a highlight, the avatar's
 // pixels) are seen, and stay.
 
-// trimRowEnds drops each row's trailing spaces that have no background, keeping its escape codes.
-func trimRowEnds(s string) string {
+// TrimRowEnds drops each row's trailing spaces that have no background, keeping its escape codes.
+func TrimRowEnds(s string) string {
 	if !strings.Contains(s, " \n") && !strings.HasSuffix(s, " ") && !strings.Contains(s, " \x1b") {
 		return s
 	}
@@ -20,7 +20,7 @@ func trimRowEnds(s string) string {
 	return strings.Join(rows, "\n")
 }
 
-// trimRowEnd is one row of trimRowEnds.
+// trimRowEnd is one row of TrimRowEnds.
 func trimRowEnd(row string) string {
 	// keep marks, for each byte, whether it survives: everything does but a space that has no
 	// background and nothing visible after it.

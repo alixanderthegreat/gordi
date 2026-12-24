@@ -2,8 +2,9 @@ package tui
 
 import (
 	"context"
-	"github.com/alixanderthegreat/gordi/internal/tools"
 	"strings"
+
+	"github.com/alixanderthegreat/gordi/internal/tools"
 
 	tea "github.com/charmbracelet/bubbletea"
 )

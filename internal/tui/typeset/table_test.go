@@ -1,4 +1,4 @@
-package tui
+package typeset
 
 import (
 	"strings"
@@ -13,7 +13,7 @@ const wideTable = "All three:\n\n| Book | Passages | Status |\n|---|---|---|\n" 
 
 func TestWideTableFits(t *testing.T) {
 	for _, w := range []int{50, 60, 80} {
-		out := ansi.Strip(renderMarkdown(wideTable, w))
+		out := ansi.Strip(Markdown(wideTable, w, false))
 		lines := strings.Split(out, "\n")
 		cross, rules := -1, 0
 		for _, l := range lines {
@@ -46,14 +46,14 @@ func TestWideTableFits(t *testing.T) {
 
 func TestNarrowTableUntouched(t *testing.T) {
 	md := "| a | b |\n|---|---|\n| 1 | 2 |\n"
-	if got, want := renderMarkdown(md, 80), renderMarkdown(md, 200); got != want {
+	if got, want := Markdown(md, 80, false), Markdown(md, 200, false); got != want {
 		t.Errorf("a table that fits changed:\n%q\n%q", got, want)
 	}
 }
 
 func TestTooWideTableIsCut(t *testing.T) {
 	md := "| " + strings.Repeat("a | ", 30) + "\n|" + strings.Repeat("---|", 30) + "\n| " + strings.Repeat("word | ", 30) + "\n"
-	for _, l := range strings.Split(ansi.Strip(renderMarkdown(md, 60)), "\n") {
+	for _, l := range strings.Split(ansi.Strip(Markdown(md, 60, false)), "\n") {
 		if ansi.StringWidth(l) > 58 {
 			t.Errorf("line %d wide: %q", ansi.StringWidth(l), l)
 		}

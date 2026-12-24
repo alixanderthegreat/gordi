@@ -6,6 +6,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/kyokomi/emoji/v2"
+
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // Emoji shortcodes resolve as they're typed: most terminals have no emoji picker, so
@@ -42,7 +44,7 @@ func shortcodeAt(before []rune) (string, int) {
 	e, ok := shortcodes()[code]
 	// An emoji of unsteady width stays as its shortcode: drawn in the input, it would
 	// garble the screen.
-	if !ok || unsteadyEmoji(e) {
+	if !ok || typeset.UnsteadyEmoji(e) {
 		return "", 0
 	}
 	return e, n - open

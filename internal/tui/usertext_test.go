@@ -5,12 +5,14 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 func shown(t *testing.T, text string) string {
 	t.Helper()
-	md := newMDStore()
-	return ansi.Strip(md.expand(userText(text, md), 80))
+	md := typeset.NewBlocks()
+	return ansi.Strip(md.Expand(userText(text, md), 80, false))
 }
 
 func TestUserTextIsMarkdown(t *testing.T) {

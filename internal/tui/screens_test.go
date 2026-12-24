@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/alixanderthegreat/gordi/internal/runtime"
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 func key(k tea.KeyType) tea.KeyMsg { return tea.KeyMsg{Type: k} }
@@ -282,7 +283,7 @@ func TestWaitForStream(t *testing.T) {
 	ch <- runtime.TurnEvent{Type: runtime.TurnEventDone}
 	close(ch)
 	next := func() tea.Msg { return waitForStream(ch)() }
-	if m, ok := next().(streamDeltaMsg); !ok || m.text != printable("hi\x1b[31m") {
+	if m, ok := next().(streamDeltaMsg); !ok || m.text != typeset.Printable("hi\x1b[31m") {
 		t.Errorf("delta %#v", m)
 	}
 	if m, ok := next().(streamThinkingMsg); !ok || m.text != "hm" {

@@ -126,7 +126,7 @@ func (m Model) onSearchDone(msg searchDoneMsg) (tea.Model, tea.Cmd) {
 	case !msg.res.View.Empty():
 		m.viewBuf += renderSearchView(msg.res.View) + "\n" + renderBlock(statusStyle, "  These go with your next > message, each snippet whole.")
 	default:
-		m.viewBuf += m.md.mark(msg.res.Text) + "\n" + renderBlock(statusStyle, "  These go with your next > message.")
+		m.viewBuf += m.md.Mark(msg.res.Text) + "\n" + renderBlock(statusStyle, "  These go with your next > message.")
 	}
 	m = m.refreshViewport()
 	m.viewport.GotoBottom()
