@@ -5,13 +5,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // TestTildeIsHome: "~/..." in a file tool's path is the home directory, not a folder named "~"
 // in the working directory.
 func TestTildeIsHome(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	wd := t.TempDir()
 	t.Chdir(wd)
 

@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // TestOpenMCPLog: the log appends, is yours alone, and starts again once it's past maxMCPLog.
@@ -20,7 +22,7 @@ func TestOpenMCPLog(t *testing.T) {
 	if b, _ := os.ReadFile(path); string(b) != "one\ntwo\n" {
 		t.Errorf("got %q, want both lines", b)
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(path); !testenv.ModeIs(fi, 0o600) {
 		t.Errorf("mode %v, want 0600", fi.Mode().Perm())
 	}
 

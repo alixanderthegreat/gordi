@@ -13,6 +13,7 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/api"
 	"github.com/alixanderthegreat/gordi/internal/permissions"
 	"github.com/alixanderthegreat/gordi/internal/runtime"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 func TestCoreConstants(t *testing.T) {
@@ -36,7 +37,7 @@ func TestCoreConstants(t *testing.T) {
 }
 
 func TestNewModelResumed(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	cfg := &runtime.Config{Model: "m", MaxTokens: 100, ContextWindow: 32768}
 	loop := runtime.NewConversationLoop(cfg, &recordingClient{})
 	loop.Session.ID = "s-1"

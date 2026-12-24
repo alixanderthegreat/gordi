@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/shell"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 func TestReadFile(t *testing.T) {
@@ -77,7 +78,7 @@ func TestWriteFile(t *testing.T) {
 	if err != nil || got != "Successfully wrote 5 bytes to "+p {
 		t.Fatalf("%q %v", got, err)
 	}
-	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o644 {
+	if fi, _ := os.Stat(p); !testenv.ModeIs(fi, 0o644) {
 		t.Error("mode")
 	}
 	got, _ = ExecuteWriteFile(map[string]any{"path": p, "content": ""})

@@ -14,6 +14,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 
 	"github.com/alixanderthegreat/gordi/internal/screen"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 	"github.com/alixanderthegreat/gordi/internal/tools"
 )
 
@@ -137,7 +138,7 @@ func picture(t *testing.T, window string) (image.Image, string) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || !testenv.ModeIs(info, 0o600) {
 		t.Errorf("%s: mode %v, %v", path, info.Mode(), err)
 	}
 	f, err := os.Open(path)

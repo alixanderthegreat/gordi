@@ -9,12 +9,14 @@ import (
 	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/journal"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // fakeLibraryCLI is a library client that writes its arguments, one a line, to a file and says
 // what it did; with fail set it refuses, saying why.
 func fakeLibraryCLI(t *testing.T, fail bool) (cli, argsFile string) {
 	t.Helper()
+	testenv.NeedsScripts(t)
 	dir := t.TempDir()
 	argsFile = filepath.Join(dir, "args")
 	script := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > " + argsFile + "\n"

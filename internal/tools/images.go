@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
@@ -63,11 +64,17 @@ func ImagePathsIn(text string) []string {
 	return pathsIn(text, func(path string) bool { return ImageMediaType(path) != "" })
 }
 
+// windowsPaths says that a backslash is part of a path, as in C:\a.png, and escapes nothing.
+const windowsPaths = runtime.GOOS == "windows"
+
 func pathsIn(text string, wanted func(path string) bool) []string {
 	var paths []string
 	seen := map[string]bool{}
-	for _, word := range shellWords(text) {
+	for _, word := range shellWords(text, !windowsPaths) {
 		word = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(word), "file://"))
+		if windowsPaths {
+			word = strings.TrimPrefix(word, "/") // file:///C:/a.png
+		}
 		if u, err := url.PathUnescape(word); err == nil {
 			word = u
 		}
@@ -93,9 +100,9 @@ func pathsIn(text string, wanted func(path string) bool) []string {
 }
 
 // shellWords splits text on whitespace the way a shell would for the forms a pasted path takes:
-// quotes group, a backslash escapes the next character. A quote only opens at the start of a word,
+// quotes group and, where escapes is set, a backslash escapes the next character. A quote only opens at the start of a word,
 // so the apostrophe in "what's" is just a letter.
-func shellWords(text string) []string {
+func shellWords(text string, escapes bool) []string {
 	var words []string
 	var cur strings.Builder
 	var quote rune
@@ -111,7 +118,7 @@ func shellWords(text string) []string {
 			} else {
 				cur.WriteRune(r)
 			}
-		case r == '\\':
+		case r == '\\' && escapes:
 			escaped, inWord = true, true
 		case (r == '\'' || r == '"') && !inWord:
 			quote, inWord = r, true

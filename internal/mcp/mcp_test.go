@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -299,7 +300,11 @@ func TestStdio(t *testing.T) {
 	StderrLog = logs
 	defer func() { StderrLog = nil }()
 
-	tr, err := NewStdioTransport(os.Args[0], []string{"-test.run=^TestHelperMCPServer$"}, []string{"MCP_HELPER=1", "MCP_EXTRA=from-env"})
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := NewStdioTransport(self, []string{"-test.run=^TestHelperMCPServer$"}, []string{"MCP_HELPER=1", "MCP_EXTRA=from-env"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +325,7 @@ func TestStdio(t *testing.T) {
 	tr.Close() //nolint:errcheck
 
 	got := logs.String()
-	base := os.Args[0][strings.LastIndex(os.Args[0], "/")+1:]
+	base := filepath.Base(self)
 	if !strings.Contains(got, "["+base+"] helper starting from-env\n") {
 		t.Errorf("stderr log %q", got)
 	}

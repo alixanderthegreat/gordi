@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -58,7 +57,8 @@ func (c *echoClient) StreamResponse(_ context.Context, req api.CreateMessageRequ
 func TestVerbatimMessageIsNotRun(t *testing.T) {
 	for name, run := range entryPoints {
 		t.Run(name, func(t *testing.T) {
-			client := &echoClient{log: filepath.Join(t.TempDir(), "ran")}
+			t.Chdir(t.TempDir())
+			client := &echoClient{log: "ran"} // by its name alone: bash on Windows has other paths
 			loop := NewConversationLoop(&Config{Model: "test-model", MaxTokens: 1024, ContextWindow: 40960}, client)
 			loop.CtxAssembler = nil
 			loop.PermManager = permissions.NewManager(permissions.ModeBypassPermissions, nil)

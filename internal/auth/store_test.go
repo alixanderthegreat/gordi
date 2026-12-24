@@ -8,11 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 func TestCredentials(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "")
 
@@ -33,7 +35,7 @@ func TestCredentials(t *testing.T) {
 	path := filepath.Join(home, ".local", "share", "gordi", "credentials.json")
 	fi, _ := os.Stat(path)
 	di, _ := os.Stat(filepath.Dir(path))
-	if fi.Mode().Perm() != 0o600 || di.Mode().Perm() != 0o700 {
+	if !testenv.ModeIs(fi, 0o600) || !testenv.ModeIs(di, 0o700) {
 		t.Errorf("modes %v %v", fi.Mode().Perm(), di.Mode().Perm())
 	}
 	raw, _ := os.ReadFile(path)

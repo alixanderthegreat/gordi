@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 func write(t *testing.T, path, text string) {
@@ -25,7 +27,7 @@ func skill(name, desc string) string {
 // every .gordi/skills on the way down, a nearer one replacing a same-named one; the memory index.
 func TestStableContext(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	t.Setenv("GORDI_MEMORY_DIR", filepath.Join(home, ".local", "share", "gordi", "memory"))
 	proj := filepath.Join(home, "src", "proj")
 	work := filepath.Join(proj, "cmd", "tool")
@@ -43,7 +45,7 @@ func TestStableContext(t *testing.T) {
 	write(t, filepath.Join(home, ".config", "gordi", "skills", "nodesc", "SKILL.md"), "no frontmatter at all")
 	write(t, filepath.Join(home, ".local", "share", "gordi", "memory", "MEMORY.md"), "- [Tabs](tabs.md) - the project indents with tabs")
 
-	s := Stable(work)
+	s := filepath.ToSlash(Stable(work))
 	g, p, c := strings.Index(s, "GLOBAL"), strings.Index(s, "PROJECT"), strings.Index(s, "SUBDIR")
 	if g < 0 || p < 0 || c < 0 || !(g < p && p < c) {
 		t.Errorf("instructions missing or out of order (global %d, project %d, subdir %d):\n%s", g, p, c, s)
@@ -66,7 +68,7 @@ func TestStableContext(t *testing.T) {
 // until one of its files changes.
 func TestStableCachedUntilAFileChanges(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	t.Setenv("GORDI_MEMORY_DIR", filepath.Join(home, "mem"))
 	write(t, filepath.Join(home, "GORDI.md"), "first")
 	a := NewAssembler(home)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/alixanderthegreat/gordi/internal/api"
 	"github.com/alixanderthegreat/gordi/internal/recall"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -173,6 +174,7 @@ func TestSuggestBriefAsksWithTheResults(t *testing.T) {
 // TestPlusTells: "+ text" hands the text to the library's client and says what it did; a refusal
 // says why. No turn starts.
 func TestPlusTells(t *testing.T) {
+	testenv.NeedsScripts(t)
 	dir := t.TempDir()
 	cli := filepath.Join(dir, "library")
 	os.WriteFile(cli, []byte("#!/bin/sh\necho 'note added: kept-global'\n"), 0o755)

@@ -18,21 +18,34 @@ func TestImagePathsIn(t *testing.T) {
 	for _, p := range []string{plain, spaced, notes} {
 		os.WriteFile(p, []byte("x"), 0o644)
 	}
-	for text, want := range map[string][]string{
+	forms := map[string][]string{
 		"what's in " + plain + "?":                         {plain},
 		"look at '" + spaced + "' please":                  {spaced},
 		`look at "` + spaced + `"`:                         {spaced},
-		"look at " + strings.ReplaceAll(spaced, " ", `\ `): {spaced},
 		"file://" + strings.ReplaceAll(spaced, " ", "%20"): {spaced},
 		plain + " and " + plain + " again":                 {plain},
 		"compare " + plain + ", " + "'" + spaced + "'":     {plain, spaced},
 		notes + " and " + filepath.Join(dir, "gone.png"):   nil,
 		"it's what we've got":                              nil,
 		"so look at it '" + plain + "  '":                  {plain}, // spaces inside the quotes, seen live
-	} {
+	}
+	if windowsPaths {
+		forms["file:///"+strings.ReplaceAll(filepath.ToSlash(spaced), " ", "%20")] = []string{filepath.ToSlash(spaced)}
+	} else {
+		forms["look at "+strings.ReplaceAll(spaced, " ", `\ `)] = []string{spaced}
+	}
+	for text, want := range forms {
 		if got := ImagePathsIn(text); !reflect.DeepEqual(got, want) {
 			t.Errorf("ImagePathsIn(%q) = %q, want %q", text, got, want)
 		}
+	}
+}
+
+// A Windows path keeps its backslashes.
+func TestShellWordsOfAWindowsPath(t *testing.T) {
+	got := shellWords(`see C:\Users\me\a.png and "C:\my shots\b.png"`, false)
+	if want := []string{"see", `C:\Users\me\a.png`, "and", `C:\my shots\b.png`}; !reflect.DeepEqual(got, want) {
+		t.Errorf("%q", got)
 	}
 }
 

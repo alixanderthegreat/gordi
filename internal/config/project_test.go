@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 func inDir(t *testing.T) string {
@@ -55,7 +57,7 @@ func TestWriteProject(t *testing.T) {
 	if b, _ := os.ReadFile(p); string(b[:4]) != "{\n  " {
 		t.Errorf("two-space indent: %q", b[:6])
 	}
-	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o644 {
+	if fi, _ := os.Stat(p); !testenv.ModeIs(fi, 0o644) {
 		t.Errorf("mode %v", fi.Mode().Perm())
 	}
 

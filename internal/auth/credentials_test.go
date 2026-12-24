@@ -5,13 +5,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // TestStoredNonKeyIsIgnored: a stored entry that isn't an API key is ignored, as if absent; an
 // API key still resolves.
 func TestStoredNonKeyIsIgnored(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	dir := filepath.Join(home, ".local", "share", "gordi")
