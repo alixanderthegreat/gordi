@@ -2,6 +2,7 @@ package tui
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -31,10 +32,36 @@ func (m Model) onWindowSize(msg tea.WindowSizeMsg) (tea.Model, tea.Cmd) {
 // selection: it was copied when the button came up.
 func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	m.sel = selection{ticking: m.sel.ticking}
+	if msg.Type == tea.KeyRunes && !msg.Paste && len(msg.Runes) > 1 {
+		return m.onTypedRun(msg)
+	}
 	if m.details != noDetails {
 		return m.handleDetailsKey(msg)
 	}
 	return m.handleKey(msg)
+}
+
+// longestKeyName is more than the length of any key's name ("alt+ctrl+shift+right").
+const longestKeyName = 24
+
+// onTypedRun is letters that arrived in one read: fast typing, a slow link. Bubble Tea makes one key of
+// them, named by what they spell, and "end" was taken for the End key. Where there is a box to type in they
+// are typed one by one; elsewhere they are no key at all, so "yes" typed ahead allows nothing.
+func (m Model) onTypedRun(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	typing := m.state == stateInput || m.state == stateBusy || m.state == stateAskUser || m.state == stateLoginAPIKey
+	if m.details != noDetails || !typing {
+		return m, nil
+	}
+	notASCII := func(r rune) bool { return r > unicode.MaxASCII }
+	if len(msg.Runes) > longestKeyName || strings.ContainsFunc(string(msg.Runes), notASCII) {
+		return m.handleKey(msg) // no key's name; an emoji's parts stay together, and a long run is quick
+	}
+	var cmds []tea.Cmd
+	for _, r := range msg.Runes {
+		next, cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m, cmds = next.(Model), append(cmds, cmd)
+	}
+	return m, tea.Batch(cmds...)
 }
 
 // onStreamDelta adds answer text, inside the markdown run it belongs to.
