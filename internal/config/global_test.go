@@ -3,8 +3,11 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // writeConfig puts body at the global config path under a temp HOME, at mode.
@@ -27,7 +30,7 @@ func writeConfig(t *testing.T, body string, mode os.FileMode) string {
 }
 
 func TestEnsureGlobalWritesA0600Template(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 
 	created, path, err := EnsureGlobal()
 	if err != nil || !created {
@@ -37,7 +40,7 @@ func TestEnsureGlobalWritesA0600Template(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if !testenv.ModeIs(info, 0o600) {
 		t.Errorf("template is mode %04o, want 0600 (it holds a key)", info.Mode().Perm())
 	}
 	gc, err := LoadGlobal()
@@ -60,20 +63,20 @@ func TestEnsureGlobalWritesA0600Template(t *testing.T) {
 
 func TestValidate(t *testing.T) {
 	t.Run("missing file is not an error", func(t *testing.T) {
-		t.Setenv("HOME", t.TempDir())
+		testenv.SetHome(t, t.TempDir())
 		if err := Validate(); err != nil {
 			t.Errorf("no config should be fine, got %v", err)
 		}
 	})
 	t.Run("good config passes", func(t *testing.T) {
-		t.Setenv("HOME", t.TempDir())
+		testenv.SetHome(t, t.TempDir())
 		writeConfig(t, `{"base_url":"http://x","api_key":"k"}`, 0o600)
 		if err := Validate(); err != nil {
 			t.Errorf("valid config rejected: %v", err)
 		}
 	})
 	t.Run("broken config is named, not swallowed", func(t *testing.T) {
-		t.Setenv("HOME", t.TempDir())
+		testenv.SetHome(t, t.TempDir())
 		path := writeConfig(t, `{"base_url": "http://x",,}`, 0o600)
 		err := Validate()
 		if err == nil {
@@ -98,13 +101,13 @@ func TestWorldReadable(t *testing.T) {
 		{"loose but no key", `{"base_url":"http://x"}`, 0o644, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
+			testenv.SetHome(t, t.TempDir())
 			writeConfig(t, c.body, c.mode)
 			exposed, _, err := WorldReadable()
 			if err != nil {
 				t.Fatal(err)
 			}
-			if exposed != c.exposed {
+			if exposed != (c.exposed && runtime.GOOS != "windows") {
 				t.Errorf("exposed=%v, want %v (mode %04o)", exposed, c.exposed, c.mode)
 			}
 		})

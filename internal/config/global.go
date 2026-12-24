@@ -7,6 +7,7 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/paths"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 const (
@@ -202,7 +203,8 @@ func Validate() error {
 
 // WorldReadable reports whether the config file is readable by group or other
 // (any of 0o077) while holding an api_key - the condition a caller may warn or
-// act on, the way ssh does for a private key.
+// act on, the way ssh does for a private key. Never on Windows: every file there
+// has mode 0666, whoever may read it, and the config is in the user's own profile.
 func WorldReadable() (bool, os.FileMode, error) {
 	path, err := GlobalConfigPath()
 	if err != nil {
@@ -217,5 +219,5 @@ func WorldReadable() (bool, os.FileMode, error) {
 	if err != nil || cfg.APIKey == "" {
 		return false, mode, nil
 	}
-	return mode&0o077 != 0, mode, nil
+	return runtime.GOOS != "windows" && mode&0o077 != 0, mode, nil
 }

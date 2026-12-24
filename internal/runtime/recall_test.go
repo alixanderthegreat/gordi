@@ -16,6 +16,7 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/journal"
 	"github.com/alixanderthegreat/gordi/internal/live"
 	"github.com/alixanderthegreat/gordi/internal/recall"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // library is a stand-in for the library's two searches; it counts the calls.
@@ -152,7 +153,7 @@ func TestNewRecaller_theSwitch(t *testing.T) {
 // and GORDI_LIBRARY_URL override them.
 func TestRecallConfig(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	t.Setenv("GORDI_RECALL", "")
 	t.Setenv("GORDI_LIBRARY_URL", "")
 	write := func(body string) {
@@ -213,7 +214,7 @@ func TestRecall_writesTheLedger(t *testing.T) {
 
 // TestNewConversationLoop_ledgerOnlyWithRecall: a loop without recall has no ledger to write.
 func TestNewConversationLoop_ledgerOnlyWithRecall(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	if l := NewConversationLoop(&Config{Model: "m"}, &scriptedClient{}); l.RecallLedger != "" {
 		t.Errorf("recall off, ledger %q", l.RecallLedger)
 	}
@@ -314,7 +315,7 @@ func TestSearch_noLibrary(t *testing.T) {
 
 // TestNewConversationLoop_searcherWithRecallOff: the search box works with recall off.
 func TestNewConversationLoop_searcherWithRecallOff(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	l := NewConversationLoop(&Config{Model: "m", BaseURL: "http://127.0.0.1:8080/v1"}, &scriptedClient{})
 	if l.Recall != nil || l.Searcher == nil || l.Searcher.URL != "http://127.0.0.1:8080/library" || l.RecallLedger == "" {
 		t.Errorf("recall %v, searcher %+v, ledger %q", l.Recall, l.Searcher, l.RecallLedger)

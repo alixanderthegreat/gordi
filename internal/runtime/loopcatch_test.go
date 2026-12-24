@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // loopSection is 63 bytes with no shorter period inside it, as in the loop-miner's specs.
@@ -178,14 +179,14 @@ func TestLoopIsStoppedAndRecorded(t *testing.T) {
 		t.Errorf("loopsCaught %d, want 1", loop.stats.loopsCaught)
 	}
 
-	if fi, err := os.Stat(loopDir); err != nil || fi.Mode().Perm() != 0o700 {
+	if fi, err := os.Stat(loopDir); err != nil || !testenv.ModeIs(fi, 0o700) {
 		t.Fatalf("loops folder: %v; want it made 0700", err)
 	}
 	files, _ := filepath.Glob(filepath.Join(loopDir, "*.json"))
 	if len(files) != 1 {
 		t.Fatalf("%d records, want 1", len(files))
 	}
-	if fi, _ := os.Stat(files[0]); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(files[0]); !testenv.ModeIs(fi, 0o600) {
 		t.Errorf("record mode %v, want 0600", fi.Mode().Perm())
 	}
 	raw, _ := os.ReadFile(files[0])

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // TestCard_hitsNameWhatIsOnTheCard: the card's hits, by ID and in order, are what it shows: a
@@ -61,7 +63,7 @@ func TestAppend(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || !testenv.ModeIs(info, 0o600) {
 		t.Fatalf("ledger mode %v, %v; want 0600: it holds the operator's words", info.Mode().Perm(), err)
 	}
 	raw, _ := os.ReadFile(path)

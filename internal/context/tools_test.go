@@ -4,8 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // gordiMD is a machine GORDI.md listing its tools.
@@ -42,6 +45,9 @@ func fakeTools(t *testing.T, names ...string) {
 	t.Helper()
 	bin := t.TempDir()
 	for _, n := range names {
+		if runtime.GOOS == "windows" {
+			n += ".exe"
+		}
 		if err := os.WriteFile(filepath.Join(bin, n), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +59,7 @@ func fakeTools(t *testing.T, names ...string) {
 // that aren't on PATH are named to the model as missing.
 func TestToolsGate(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	t.Setenv("GORDI_MEMORY_DIR", filepath.Join(home, "mem"))
 	write(t, MachineFile(), gordiMD)
 	fakeTools(t, "jq", "rg", "shellcheck")
@@ -79,7 +85,7 @@ func TestToolsGate(t *testing.T) {
 // TestGordiMDOrder: the machine's GORDI.md first, then a project's; another tool's file never.
 func TestGordiMDOrder(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	t.Setenv("GORDI_MEMORY_DIR", filepath.Join(home, "mem"))
 	proj := filepath.Join(home, "dev", "proj")
 	write(t, MachineFile(), "MACHINE")

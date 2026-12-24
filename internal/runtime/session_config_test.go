@@ -15,6 +15,7 @@ import (
 
 	"github.com/alixanderthegreat/gordi/internal/api"
 	"github.com/alixanderthegreat/gordi/internal/config"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 func TestSessionRoundTrip(t *testing.T) {
@@ -47,7 +48,7 @@ func TestSessionRoundTrip(t *testing.T) {
 			t.Errorf("key %s missing", k)
 		}
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(path); !testenv.ModeIs(fi, 0o600) {
 		t.Errorf("mode %v", fi.Mode().Perm())
 	}
 	back, err := LoadSession(dir, s.ID)
@@ -153,7 +154,7 @@ func typeName(v any) string { return fmt.Sprintf("%T", v) }
 
 func TestLoadConfig(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "GORDI_MODEL", "GORDI_BASE_URL", "GORDI_CONTEXT_WINDOW"} {
 		t.Setenv(k, "")
 	}
@@ -213,7 +214,7 @@ func TestSessionsArePrivate(t *testing.T) {
 	}
 	path := filepath.Join(dir, s.ID+".json")
 	for p, want := range map[string]os.FileMode{dir: 0o700, path: 0o600} {
-		if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != want {
+		if fi, err := os.Stat(p); err != nil || !testenv.ModeIs(fi, want) {
 			t.Errorf("%s: %v, %v; want %v", p, fi.Mode().Perm(), err, want)
 		}
 	}
@@ -224,7 +225,7 @@ func TestSessionsArePrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 	for p, want := range map[string]os.FileMode{dir: 0o700, path: 0o600} {
-		if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != want {
+		if fi, err := os.Stat(p); err != nil || !testenv.ModeIs(fi, want) {
 			t.Errorf("after an older save, %s: %v, %v; want %v", p, fi.Mode().Perm(), err, want)
 		}
 	}

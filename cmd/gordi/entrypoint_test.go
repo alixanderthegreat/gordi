@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 func buildBinary(t *testing.T) string {
@@ -40,6 +42,7 @@ func TestEntryPoint(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds the binary")
 	}
+	testenv.Needs(t, "go")
 	bin := buildBinary(t)
 
 	home := t.TempDir()

@@ -12,11 +12,12 @@ import (
 
 	"github.com/alixanderthegreat/gordi/internal/api"
 	"github.com/alixanderthegreat/gordi/internal/runtime"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 func suggestModel(t *testing.T) (Model, *recordingClient) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	client := &recordingClient{}
 	cfg := &runtime.Config{Model: "m", MaxTokens: 100, ContextWindow: 32768, SuggestNext: true}
 	m := NewModel(cfg, runtime.NewConversationLoop(cfg, client))
@@ -87,7 +88,7 @@ func TestSuggestionShownAndTaken(t *testing.T) {
 	if err := json.Unmarshal(b, &rec); err != nil || rec["outcome"] != "accepted" {
 		t.Errorf("log %s: %v", b, err)
 	}
-	if st, _ := os.Stat(suggestionsLog()); st.Mode().Perm() != 0o600 {
+	if st, _ := os.Stat(suggestionsLog()); !testenv.ModeIs(st, 0o600) {
 		t.Errorf("log is %v, want 0600", st.Mode().Perm())
 	}
 }
@@ -112,7 +113,7 @@ func TestSuggestionNotShown(t *testing.T) {
 }
 
 func TestLogOutcomes(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	logSuggestion("a", "a", true, false)
 	logSuggestion("a", "a b", true, false)
 	logSuggestion("a", "c", false, false)
@@ -142,7 +143,7 @@ func takenInward(n int) {
 // outward ones are taken clearly less than inward ones, they're held, and inward ones are
 // still offered. The gate notes itself once.
 func TestSuggestionAllowed(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	defer func(g, p func() bool) { outwardHeld, probeNext = g, p }(outwardHeld, probeNext)
 	outwardHeld, probeNext = outwardGate(suggestionsLog), probeCounter(5)
 	if allowed("") {
@@ -172,7 +173,7 @@ func TestSuggestionAllowed(t *testing.T) {
 
 // Outward suggestions ignored as often as inward ones aren't held: the bar is the inward rate.
 func TestOutwardNotHeldWhenNoWorseThanInward(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	defer func(g func() bool) { outwardHeld = g }(outwardHeld)
 	outwardHeld = outwardGate(suggestionsLog)
 	for i := 0; i < 20; i++ {
@@ -186,7 +187,7 @@ func TestOutwardNotHeldWhenNoWorseThanInward(t *testing.T) {
 
 // While held, one outward suggestion in five is still offered, as a probe, and logged as one.
 func TestHeldOutwardProbes(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	defer func(g, p func() bool) { outwardHeld, probeNext = g, p }(outwardHeld, probeNext)
 	outwardHeld, probeNext = outwardGate(suggestionsLog), probeCounter(5)
 	takenInward(10)
@@ -214,7 +215,7 @@ func TestHeldOutwardProbes(t *testing.T) {
 // The gate follows the log within one process: 9 outward entries offer, the 10th crosses the
 // threshold and the same gate holds from then on, noting it once.
 func TestSuggestionGateCrossedMidProcess(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	defer func(g, p func() bool) { outwardHeld, probeNext = g, p }(outwardHeld, probeNext)
 	outwardHeld, probeNext = outwardGate(suggestionsLog), probeCounter(5)
 	takenInward(10)
@@ -254,7 +255,7 @@ func TestLooksOutward(t *testing.T) {
 			t.Errorf("looksOutward(%q) = %v, want %v", s, got, want)
 		}
 	}
-	t.Setenv("HOME", t.TempDir())
+	testenv.SetHome(t, t.TempDir())
 	logSuggestion("merge it", "merge it", true, false)
 	b, _ := os.ReadFile(suggestionsLog())
 	if !strings.Contains(string(b), `"outward":true`) {

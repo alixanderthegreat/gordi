@@ -15,13 +15,14 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/api"
 	"github.com/alixanderthegreat/gordi/internal/permissions"
 	"github.com/alixanderthegreat/gordi/internal/runtime"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // cmdModel is a model in a temporary working directory, with sessions saved under it.
 func cmdModel(t *testing.T) Model {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("HOME", dir)
+	testenv.SetHome(t, dir)
 	wd, _ := os.Getwd()
 	os.Chdir(dir)                      //nolint:errcheck
 	t.Cleanup(func() { os.Chdir(wd) }) //nolint:errcheck

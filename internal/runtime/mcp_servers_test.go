@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/alixanderthegreat/gordi/internal/config"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // TestMCPAddAndRemoveConfig: a server added goes into Gordi's config.json and this session's
@@ -14,7 +15,7 @@ import (
 // session's config can't be removed here.
 func TestMCPAddAndRemoveConfig(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	path := filepath.Join(home, ".config", "gordi", "config.json")
 	os.MkdirAll(filepath.Dir(path), 0o700)
 	os.WriteFile(path, []byte(`{"api_key": "k"}`), 0o600)

@@ -12,10 +12,12 @@ import (
 	"testing"
 
 	"github.com/alixanderthegreat/gordi/internal/shell"
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
+	testenv.Needs(t, "git")
 	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -72,7 +74,7 @@ func TestGitStatusLayout(t *testing.T) {
 }
 
 func TestSystemInfoAndPlatform(t *testing.T) {
-	re := regexp.MustCompile(`^cwd: /\S* \| \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \S+$`)
+	re := regexp.MustCompile(`^cwd: (?:/|[A-Z]:\\)\S* \| \d{4}-\d\d-\d\d \d\d:\d\d:\d\d \S+$`)
 	if got := SystemInfo("."); !re.MatchString(got) {
 		t.Errorf("system info %q", got)
 	}

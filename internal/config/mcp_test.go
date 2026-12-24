@@ -5,13 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 // TestSaveMCPServers: mcp_servers is written and removed while every other key - the api_key
 // above all - stays as it was, and the file stays 0600.
 func TestSaveMCPServers(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	path := filepath.Join(home, ".config", "gordi", "config.json")
 	os.MkdirAll(filepath.Dir(path), 0o700)
 	os.WriteFile(path, []byte(`{"api_key": "k", "model": "m", "voice_mode": "auto", "unknown_key": [1, 2]}`), 0o600)
@@ -33,7 +35,7 @@ func TestSaveMCPServers(t *testing.T) {
 	if json.Unmarshal(raw["unknown_key"], &unknown); len(unknown) != 2 || unknown[0] != 1 || unknown[1] != 2 {
 		t.Errorf("a key Gordi doesn't know was changed: %s", raw["unknown_key"])
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(path); !testenv.ModeIs(fi, 0o600) {
 		t.Errorf("mode %v, want 0600", fi.Mode().Perm())
 	}
 
@@ -51,7 +53,7 @@ func TestSaveMCPServers(t *testing.T) {
 // TestSaveMCPServersBadFile: a config that isn't valid JSON is left alone, not overwritten.
 func TestSaveMCPServersBadFile(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testenv.SetHome(t, home)
 	path := filepath.Join(home, ".config", "gordi", "config.json")
 	os.MkdirAll(filepath.Dir(path), 0o700)
 	os.WriteFile(path, []byte(`{"api_key": "k",`), 0o600)

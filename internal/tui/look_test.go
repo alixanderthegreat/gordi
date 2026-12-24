@@ -12,6 +12,8 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/alixanderthegreat/gordi/internal/testenv"
 )
 
 func TestThemes(t *testing.T) {
@@ -121,10 +123,10 @@ func TestHistory(t *testing.T) {
 	f := loadInputHistory(p)
 	f.Push("multi\nline")
 	f.Push("second")
-	if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(p); err != nil || !testenv.ModeIs(fi, 0o600) {
 		t.Fatalf("file %v", err)
 	}
-	if di, _ := os.Stat(filepath.Dir(p)); di.Mode().Perm() != 0o700 {
+	if di, _ := os.Stat(filepath.Dir(p)); !testenv.ModeIs(di, 0o700) {
 		t.Errorf("dir mode %v", di.Mode().Perm())
 	}
 	g := loadInputHistory(p)
