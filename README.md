@@ -213,6 +213,10 @@ you're logged in to with `tea`:
 
 Environment variables are `GORDI_*`.
 
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to send a change.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
