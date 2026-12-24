@@ -3,22 +3,10 @@ package voice
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"sync"
 )
-
-// Players, in the order tried.
-var players = []struct {
-	name string
-	args func(path string) []string
-}{
-	{"pw-play", func(p string) []string { return []string{p} }},
-	{"aplay", func(p string) []string { return []string{"-q", p} }},
-	{"mpv", func(p string) []string { return []string{"--no-video", "--really-quiet", p} }},
-}
 
 const (
 	firstChunkLen = 160 // about one sentence: speech starts while the rest is made
@@ -48,7 +36,7 @@ func (s *Speaker) Say(text string) error {
 	if err != nil {
 		return err
 	}
-	if player.bin == "aplay" { // plays WAV only
+	if player.wavOnly {
 		s.client.WAVOnly()
 	}
 
@@ -101,7 +89,7 @@ func (s *Speaker) Say(text string) error {
 			}
 			return c.err
 		}
-		err := exec.CommandContext(ctx, player.bin, player.args(c.path)...).Run()
+		err := player.play(ctx, c.path)
 		os.Remove(c.path)
 		if ctx.Err() != nil {
 			for c := range clips { // drain, so nothing synthesized is left on disk
@@ -110,7 +98,7 @@ func (s *Speaker) Say(text string) error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("play: %s: %w", player.bin, err)
+			return fmt.Errorf("play: %s: %w", player.name, err)
 		}
 	}
 	return nil
@@ -142,18 +130,11 @@ func (s *Speaker) finish(gen int, cancel context.CancelFunc) {
 	}
 }
 
-type foundPlayer struct {
-	bin  string
-	args func(string) []string
-}
-
-func findPlayer() (foundPlayer, error) {
-	for _, p := range players {
-		if bin, err := exec.LookPath(p.name); err == nil {
-			return foundPlayer{bin, p.args}, nil
-		}
-	}
-	return foundPlayer{}, errors.New("no audio player found: install pw-play (PipeWire), aplay (alsa-utils) or mpv")
+// A player plays a file, until it is over or ctx ends. Each system has its own: sound_unix.go and sound_windows.go.
+type player struct {
+	name    string
+	wavOnly bool
+	play    func(ctx context.Context, path string) error
 }
 
 // writeTemp keeps audio in a file the player can open, named for what it is: Ogg Opus or WAV.
