@@ -321,7 +321,11 @@ fetch(%q).then(r => r.text()).then(t => { document.getElementById('leak').textCo
 		}
 	}))
 	defer page.Close()
-	temp := t.TempDir()
+	temp, err := os.MkdirTemp("", "gordi") // t.TempDir's is long, for the browser's socket
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(temp)
 	for _, name := range []string{"TMPDIR", "TEMP", "TMP"} {
 		t.Setenv(name, temp)
 	}

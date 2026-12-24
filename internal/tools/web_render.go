@@ -185,7 +185,7 @@ func browserRender(ctx context.Context, raw, selector string) (renderedPage, err
 		chromedp.Flag("no-first-run", true),
 		// It is stopped soon, in the middle of what it would download for itself and leave in the temporary folder.
 		chromedp.Flag("disable-component-update", true),
-		chromedp.Env("TEMP="+dir, "TMP="+dir), // Windows' names for that folder
+		chromedp.Env(temporaryFolder(dir)...),
 		// chromedp's own two, and Edge signing a new profile in with the user's Windows account.
 		chromedp.Flag("disable-features", "Translate,BlinkGenPropertyTrees,msImplicitSignin"),
 	)
@@ -263,6 +263,17 @@ func browserRender(ctx context.Context, raw, selector string) (renderedPage, err
 		return renderedPage{}, fmt.Errorf("web_fetch: %w: %q", errSelector, selector)
 	}
 	return renderedPage{URL: loc, Title: title, Text: strings.TrimSpace(res.Text), Scripts: res.Scripts, Inline: res.Inline}, nil
+}
+
+// temporaryFolder makes dir the browser's temporary folder too, so that what it leaves there goes with the
+// profile: killed, it leaves two folders each time. It makes a socket in one of them, and Linux allows a socket's
+// path 107 bytes, of which the browser's part takes up to 46: under a longer dir it wouldn't start.
+func temporaryFolder(dir string) []string {
+	env := []string{"TEMP=" + dir, "TMP=" + dir} // for Windows
+	if len(dir) <= 107-46 {
+		env = append(env, "TMPDIR="+dir)
+	}
+	return env
 }
 
 // removeProfile removes the browser's folder. Its last processes can hold files there for a moment after it is
