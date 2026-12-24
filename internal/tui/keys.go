@@ -135,7 +135,8 @@ func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case isSendKey(msg):
 		return m.handleSubmit()
-	case msg.Type == tea.KeyCtrlV:
+	// Windows Terminal keeps Ctrl+V for itself, and pastes nothing when a picture was copied.
+	case msg.Type == tea.KeyCtrlV, msg.String() == "alt+v":
 		return m, func() tea.Msg { return readClipboard() }
 	case msg.Type == tea.KeyCtrlC:
 		if m.voice.rec != nil {

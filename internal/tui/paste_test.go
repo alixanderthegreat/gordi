@@ -146,26 +146,14 @@ func TestCtrlV(t *testing.T) {
 		want string
 	}{{clipboardMsg{text: "!hi"}, "!hi"}, {clipboardMsg{picture: picture}, picture}, {clipboardMsg{}, ""}} {
 		readClipboard = func() tea.Msg { return tc.has }
-		next, cmd := readyModel(t).Update(tea.KeyMsg{Type: tea.KeyCtrlV})
-		if cmd == nil {
-			t.Fatal("Ctrl+V asks for nothing")
-		}
-		if kind, rest := goesOut(send(t, next.(Model), cmd())); kind != "chat" || rest != tc.want {
-			t.Errorf("%+v: %s %q", tc.has, kind, rest)
-		}
-	}
-}
-
-func TestPictureOnly(t *testing.T) {
-	for types, want := range map[string]bool{
-		"TARGETS\nimage/png\ntext/html":       true,
-		"TARGETS\nimage/png\nUTF8_STRING":     false, // a spreadsheet's cells come as both
-		"text/plain;charset=utf-8\nimage/png": false,
-		"TARGETS\nUTF8_STRING\nSTRING":        false,
-		"":                                    false,
-	} {
-		if got := pictureOnly(types); got != want {
-			t.Errorf("%q: %v", types, got)
+		for _, key := range []tea.KeyMsg{{Type: tea.KeyCtrlV}, {Type: tea.KeyRunes, Runes: []rune("v"), Alt: true}} {
+			next, cmd := readyModel(t).Update(key)
+			if cmd == nil {
+				t.Fatalf("%s asks for nothing", key)
+			}
+			if kind, rest := goesOut(send(t, next.(Model), cmd())); kind != "chat" || rest != tc.want {
+				t.Errorf("%s, %+v: %s %q", key, tc.has, kind, rest)
+			}
 		}
 	}
 }

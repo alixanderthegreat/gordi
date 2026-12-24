@@ -1,13 +1,11 @@
 package tui
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -111,7 +109,7 @@ func (m Model) deletePaste(msg tea.KeyMsg) (Model, bool) {
 	return m, true
 }
 
-// clipboardMsg is what Ctrl+V found: text, or the file a picture was put in.
+// clipboardMsg is what Ctrl+V or Alt+V found: text, or the file a picture was put in.
 type clipboardMsg struct {
 	text, picture string
 	err           error
@@ -148,7 +146,11 @@ var takeScreenshot = func(window string) tea.Msg {
 func clipboardNow() tea.Msg {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if data := clipboardPNG(ctx); len(data) > 0 {
+	data, err := clipboardPNG(ctx)
+	if err != nil {
+		return clipboardMsg{err: err}
+	}
+	if len(data) > 0 {
 		if len(data) > tools.MaxImageBytes {
 			return clipboardMsg{err: errors.New("the picture is over 8 MB")}
 		}
@@ -164,36 +166,4 @@ func clipboardNow() tea.Msg {
 	}
 	text, err := clipboard.ReadAll()
 	return clipboardMsg{text: text, err: err}
-}
-
-// clipboardPNG is the picture on the clipboard, when that is what was copied: nil where there is text
-// too, or no program that can say (Linux only).
-func clipboardPNG(ctx context.Context) []byte {
-	list, read := []string{"xclip", "-selection", "clipboard", "-o", "-t", "TARGETS"}, []string{"xclip", "-selection", "clipboard", "-o", "-t", "image/png"}
-	if os.Getenv("WAYLAND_DISPLAY") != "" {
-		list, read = []string{"wl-paste", "--list-types"}, []string{"wl-paste", "--type", "image/png"}
-	}
-	types, err := exec.CommandContext(ctx, list[0], list[1:]...).Output()
-	if err != nil || !pictureOnly(string(types)) {
-		return nil
-	}
-	data, err := exec.CommandContext(ctx, read[0], read[1:]...).Output()
-	if err != nil || !bytes.HasPrefix(data, []byte("\x89PNG")) {
-		return nil
-	}
-	return data
-}
-
-// pictureOnly says whether a clipboard with these types, one a line, holds a picture and no plain text.
-func pictureOnly(types string) bool {
-	png := false
-	for _, t := range strings.Fields(types) {
-		switch {
-		case t == "image/png":
-			png = true
-		case t == "UTF8_STRING", t == "STRING", strings.HasPrefix(t, "text/plain"):
-			return false
-		}
-	}
-	return png
 }
