@@ -119,6 +119,10 @@ The keys:
 - **Ctrl+O** shows every tool call in full; edits are shown as diffs.
 - **Ctrl+T** shows the model's thinking in full.
 - **Ctrl+Y** copies the last answer's code blocks, or the whole answer when it has none.
+- **Dragging** the mouse selects, in the chat and in the Ctrl+O and Ctrl+T views, and letting go copies: the text as it was
+  written, without the line breaks and indents that only fit it to the window. Hold the mouse past the edge to scroll. Two
+  clicks take a word (a path or a URL is one), three the whole line. Over SSH the copy goes to your terminal's clipboard,
+  if the terminal allows it (OSC 52). **Shift+drag** is still the terminal's own selection.
 - **Ctrl+V** pastes text, or a picture you copied (Linux, with `xclip` or `wl-paste`). A long paste shows as one line and is
   sent whole.
 - **Ctrl+P** opens or closes the drawer above the input.

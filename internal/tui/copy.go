@@ -2,10 +2,13 @@ package tui
 
 import (
 	"fmt"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/atotto/clipboard"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Ctrl+Y copies the last answer as it was written, not as it is drawn: the transcript wraps long
@@ -17,12 +20,78 @@ import (
 type copiedMsg struct {
 	what  string
 	lines int
+	asked bool // the terminal was asked, and doesn't say if it did
 	err   error
 }
 
 // writeClipboard puts text on the system clipboard (xclip, xsel or wl-copy on Linux); a var for
 // tests.
 var writeClipboard = clipboard.WriteAll
+
+// noClipboard says this machine has none of those; a var for tests.
+var noClipboard = func() bool { return clipboard.Unsupported }
+
+// tellTerminal writes an escape sequence to the terminal, in one write so it can't land inside a frame; a
+// var for tests.
+var tellTerminal = func(seq string) error {
+	_, err := os.Stdout.WriteString(seq)
+	return err
+}
+
+// putOnClipboard copies text. Over SSH the clipboard here is another machine's, and without xclip and the
+// like there is none, so there it asks the terminal to do it (OSC 52); asked says so, for a terminal may
+// refuse and never answers.
+func putOnClipboard(text string) (asked bool, err error) {
+	if os.Getenv("SSH_TTY") == "" && os.Getenv("SSH_CONNECTION") == "" {
+		if err = writeClipboard(text); err == nil || !noClipboard() {
+			return false, err
+		}
+	}
+	return true, tellTerminal(ansi.SetSystemClipboard(text))
+}
+
+type (
+	// selectedMsg is the clipboard's answer to a selection.
+	selectedMsg struct {
+		text  string
+		asked bool
+		err   error
+	}
+	noticeOverMsg struct{ n int }
+)
+
+// noticeFor is how long the word on what was selected stays.
+const noticeFor = 3 * time.Second
+
+// copySelection copies what the mouse selected; nothing selected leaves the clipboard as it is.
+func copySelection(text string) tea.Cmd {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	return func() tea.Msg {
+		asked, err := putOnClipboard(text)
+		return selectedMsg{text, asked, err}
+	}
+}
+
+// onSelected says so on the activity row, for a moment: a line in the chat for every selection would bury it.
+func (m Model) onSelected(msg selectedMsg) (tea.Model, tea.Cmd) {
+	size := plural(len([]rune(msg.text)), "character")
+	if n := strings.Count(msg.text, "\n") + 1; n > 1 {
+		size = plural(n, "line")
+	}
+	switch {
+	case msg.err != nil:
+		m.notice = "Couldn't copy: " + msg.err.Error()
+	case msg.asked:
+		m.notice = "Asked the terminal to copy " + size
+	default:
+		m.notice = "Copied " + size
+	}
+	m.noticeN++
+	n := m.noticeN
+	return m, tea.Tick(noticeFor, func(time.Time) tea.Msg { return noticeOverMsg{n} })
+}
 
 // copyLastAnswer copies the last answer's code blocks, or the whole answer when it has none.
 func (m Model) copyLastAnswer() (tea.Model, tea.Cmd) {
@@ -31,7 +100,8 @@ func (m Model) copyLastAnswer() (tea.Model, tea.Cmd) {
 		return m.say("Nothing to copy yet: Ctrl+Y copies Gordi's last answer once there is one.")
 	}
 	return m, func() tea.Msg {
-		return copiedMsg{what: what, lines: strings.Count(text, "\n") + 1, err: writeClipboard(text)}
+		asked, err := putOnClipboard(text)
+		return copiedMsg{what: what, lines: strings.Count(text, "\n") + 1, asked: asked, err: err}
 	}
 }
 
@@ -39,6 +109,9 @@ func (m Model) copyLastAnswer() (tea.Model, tea.Cmd) {
 func (m Model) onCopied(msg copiedMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		return m.sayErr("Couldn't copy: " + msg.err.Error() + " (on Linux it needs xclip, xsel or wl-copy).")
+	}
+	if msg.asked {
+		return m.say(fmt.Sprintf("Asked the terminal to copy %s (%s). If it isn't there, the terminal doesn't allow that (OSC 52).", msg.what, plural(msg.lines, "line")))
 	}
 	return m.say(fmt.Sprintf("Copied %s (%s).", msg.what, plural(msg.lines, "line")))
 }

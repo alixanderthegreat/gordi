@@ -126,17 +126,17 @@ func hangWrap(s string, width int) string {
 		m := mdLead.FindStringSubmatch(ansi.Strip(line))
 		lead := ansi.StringWidth(m[0])
 		if lead > width/2 {
-			b.WriteString(wrapAtSpaces(line, width))
+			b.WriteString(wrapMarked(line, width))
 			continue
 		}
 		hang := m[1] + strings.Repeat(" ", ansi.StringWidth(m[2]))
 		if strings.HasPrefix(m[2], "│") {
 			hang = m[1] + m[2]
 		}
-		body := strings.Split(wrapAtSpaces(ansi.TruncateLeft(line, lead, ""), width-lead), "\n")
-		b.WriteString(ansi.Truncate(line, lead, "") + body[0])
+		body := strings.Split(wrapMarked(ansi.TruncateLeft(line, lead, ""), width-lead), "\n")
+		b.WriteString(ansi.Truncate(line, lead, "") + hangBreaks(body[0], lead))
 		for _, l := range body[1:] {
-			b.WriteString("\n" + hang + l)
+			b.WriteString("\n" + hang + hangBreaks(l, lead))
 		}
 	}
 	return b.String()

@@ -40,7 +40,7 @@ func (m Model) recordThinking(text string) Model {
 	m.thoughts[len(m.thoughts)-1] += text
 	if m.details == detailThinking {
 		follow := m.detailVP.AtBottom()
-		m.detailVP.SetContent(m.detailContent())
+		m = m.setDetailText()
 		if follow {
 			m.detailVP.GotoBottom()
 		}
@@ -66,7 +66,16 @@ func (m Model) detailContent() string {
 	if m.details == detailThinking {
 		text = renderThoughts(m.thoughts)
 	}
-	return wrapAtSpaces(text, max(m.width, 20))
+	return wrapMarked(text, max(m.width, 20))
+}
+
+// setDetailText puts the open view's text in its viewport.
+func (m Model) setDetailText() Model {
+	text := m.detailContent()
+	m = m.keepSelection(m.detailText, text)
+	m.detailText = text
+	m.detailVP.SetContent(text)
+	return m
 }
 
 // toolEntry is one tool call: what it was given and what it said.
@@ -146,7 +155,8 @@ func toolsFromHistory(messages []api.Message) []toolEntry {
 func (m Model) openDetails(kind detailKind) Model {
 	m.details = kind
 	m.detailVP = viewport.New(m.width, max(m.height-2, 1))
-	m.detailVP.SetContent(m.detailContent())
+	m.sel, m.detailText = selection{ticking: m.sel.ticking}, ""
+	m = m.setDetailText()
 	m.detailVP.GotoBottom()
 	return m
 }
@@ -162,7 +172,7 @@ func (m Model) handleDetailsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	switch key {
 	case "esc", "q", detailKey[m.details]:
-		m.details = noDetails
+		m.details, m.detailText = noDetails, ""
 		return m, nil
 	case "ctrl+c":
 		return m, tea.Quit
@@ -184,7 +194,11 @@ func (m Model) viewDetails() string {
 		title = headerStyle.Render("Thinking") + statusStyle.Render(fmt.Sprintf("  %d this run  │  ↑↓ PgUp/PgDn scroll  │  Ctrl+O tool calls  │  Esc closes", len(m.thoughts)))
 	}
 	title = fitWidth(title, m.width)
-	return lipgloss.JoinVertical(lipgloss.Left, title, m.detailVP.View(), statusStyle.Render(fmt.Sprintf("%3.f%%", m.detailVP.ScrollPercent()*100)))
+	foot := fmt.Sprintf("%3.f%%", m.detailVP.ScrollPercent()*100)
+	if m.notice != "" {
+		foot = fitWidth(foot+"  "+m.notice, m.width)
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, title, m.showSelection(m.detailVP.View(), m.detailVP), statusStyle.Render(foot))
 }
 
 // renderToolLog is every call in full: each argument, then the whole result.

@@ -60,6 +60,9 @@ func formatElapsed(d time.Duration) string {
 // input doesn't move when a turn starts or ends.
 func (m Model) renderActivityRow() string {
 	act := m.activityLine()
+	if m.notice != "" {
+		return statusStyle.Render(ansi.Truncate(m.notice, max(m.width, 0), "…"))
+	}
 	if act == "" {
 		return ""
 	}
