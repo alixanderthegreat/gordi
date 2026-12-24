@@ -10,6 +10,7 @@ package recall
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -217,6 +218,17 @@ func (h CodeHit) ID() string { return fmt.Sprintf("code:%s:%d", h.BookID, h.Line
 // ID is the hit's ID on a card.
 func (h SessionHit) ID() string { return fmt.Sprintf("session:%s#%d", h.Session, h.Index) }
 
+// day is the date the message was sent.
+func (h SessionHit) day() string { return h.At[:min(len(h.At), 10)] }
+
+// where is a book and passage, or a note's name, as a card names it.
+func (h ShelfHit) where() string {
+	if h.Kind == "note" {
+		return "note " + h.BookID
+	}
+	return fmt.Sprintf("%s #%d", h.BookID, h.Index)
+}
+
 // Result is a card and how it was made, for the cue card's accounting.
 type Result struct {
 	Query       string // what was searched for; empty when the message had nothing to look up
@@ -258,147 +270,140 @@ func (r *Recaller) Search(ctx context.Context, query string) Result {
 	return r.lookup(ctx, start, q, "# Search\n\nThe library's hits for the search \""+strings.Join(strings.Fields(q), " ")+"\".\n", r.ShelfHits, r.SearchChars)
 }
 
-// lookup asks the library for q - code, other sessions, and shelf books and notes - and renders
-// the hits under heading inside budget characters.
+// found is what the library has for a query, by kind: first the candidates, then those chosen.
+type found struct {
+	code     []CodeHit
+	sessions []SessionHit
+	docs     []CodeHit
+	books    []ShelfHit // and notes
+}
+
+// lookup asks the library for q - code, other sessions, and in a search the docs, books and notes too - and
+// renders the hits under heading inside budget characters. shelf is how many books and notes; 0 is the
+// automatic card.
 func (r *Recaller) lookup(ctx context.Context, start time.Time, q, heading string, shelf, budget int) Result {
-	if len(q) > maxQueryChars {
-		q = q[:maxQueryChars]
-		for !utf8.ValidString(q) {
-			q = q[:len(q)-1]
-		}
+	q = clip(q, maxQueryChars)
+	search := shelf > 0
+	rerank := search && r.RerankFloor > 0
+	f, err := r.gather(ctx, q, search, rerank)
+	elapsed := time.Since(start)
+
+	reranked := false
+	if rerank { // it has its own time (RerankTimeout), after the searches' Timeout
+		f, reranked = r.rerank(ctx, q, f)
 	}
-	parent := ctx // the reranker has its own time (RerankTimeout), after the searches' Timeout
+	if !reranked {
+		f = r.byScore(f, shelf)
+	}
+	res := r.render(heading, budget, f)
+	res.Query, res.View.Query = q, q
+	res.Elapsed, res.Reranked, res.Err = elapsed, reranked, err
+	return res
+}
+
+// gather runs the searches side by side, asking for more than will be shown when a reranker is to choose. A
+// search that fails leaves its kind empty; the error is the first one's.
+func (r *Recaller) gather(ctx context.Context, q string, search, rerank bool) (found, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
-
-	rerank := shelf > 0 && r.RerankFloor > 0 // a search asked for; the automatic card stays as it is
 	ask := 1
 	if rerank {
 		ask = rerankAsk
 	}
 	var (
-		wg       sync.WaitGroup
-		code     []CodeHit
-		sessions []SessionHit
-		books    []ShelfHit // and notes
-		passages []ShelfHit
-		notes    []ShelfHit
-		docs     []CodeHit
-		codeErr  error
-		sessErr  error
-		bookErr  error
-		noteErr  error
+		wg                                         sync.WaitGroup
+		f                                          found
+		passages, notes                            []ShelfHit
+		codeErr, sessErr, docErr, bookErr, noteErr error
 	)
-	if shelf > 0 && r.DocHits > 0 { // a search asked for: the docs too
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			var found []CodeHit
-			// A library without docs answers 404: no docs, and no failure of the search.
-			if r.post(ctx, "/search", map[string]any{"query": q, "in": "docs", "limit": r.DocHits * sessionAsk}, &found) == nil {
-				for _, h := range found {
-					if (rerank || docKeeps(h)) && len(docs) < r.DocHits*ask {
-						docs = append(docs, h)
-					}
-				}
-			}
-		}()
-	}
-	if shelf > 0 {
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			bookErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "books", "limit": bookAsk}, &passages)
-		}()
-		go func() {
-			defer wg.Done()
-			noteErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "notes", "limit": noteAsk}, &notes)
-		}()
+	in := func(kind string, limit int, into any, err *error) {
+		wg.Go(func() {
+			*err = r.post(ctx, "/search", map[string]any{"query": q, "in": kind, "limit": limit}, into)
+		})
 	}
 	if r.CodeHits > 0 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			codeErr = r.post(ctx, "/search", map[string]any{"query": q, "in": "code", "limit": r.CodeHits * ask}, &code)
-		}()
+		in("code", r.CodeHits*ask, &f.code, &codeErr)
 	}
 	if r.SessionHits > 0 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			limit := r.SessionHits * ask
-			if r.Exclude != "" {
-				limit *= sessionAsk
-			}
-			body := map[string]any{"query": q, "limit": limit}
-			if !r.Until.IsZero() {
-				body["until"] = r.Until.UTC().Format(time.RFC3339Nano)
-			}
-			sessErr = r.post(ctx, "/sessions/search", body, &sessions)
-		}()
+		wg.Go(func() { sessErr = r.searchSessions(ctx, q, r.SessionHits*ask, &f.sessions) })
+	}
+	if search {
+		if r.DocHits > 0 {
+			in("docs", r.DocHits*sessionAsk, &f.docs, &docErr)
+		}
+		in("books", bookAsk, &passages, &bookErr)
+		in("notes", noteAsk, &notes, &noteErr)
 	}
 	wg.Wait()
 
-	sessions = r.others(sessions, r.SessionHits*ask)
-	res := Result{Query: q, Elapsed: time.Since(start)}
-	if codeErr != nil {
-		code, res.Err = nil, codeErr
+	f.code = unless(codeErr, f.code)
+	f.sessions = r.others(unless(sessErr, f.sessions), r.SessionHits*ask)
+	f.docs = unless(docErr, f.docs)
+	if rerank {
+		f.docs = first(f.docs, r.DocHits*ask)
 	}
-	if sessErr != nil {
-		sessions = nil
-		if res.Err == nil {
-			res.Err = sessErr
-		}
+	f.books = inTurn(unless(noteErr, notes), unless(bookErr, passages))
+	// Not docErr: a library without docs answers 404, and that is no failure of the search.
+	return f, cmp.Or(codeErr, sessErr, bookErr, noteErr)
+}
+
+// searchSessions asks for n messages of past sessions, and for more when some may be the session being had.
+func (r *Recaller) searchSessions(ctx context.Context, q string, n int, into *[]SessionHit) error {
+	if r.Exclude != "" {
+		n *= sessionAsk
 	}
-	if bookErr != nil {
-		passages = nil
-		if res.Err == nil {
-			res.Err = bookErr
-		}
+	body := map[string]any{"query": q, "limit": n}
+	if !r.Until.IsZero() {
+		body["until"] = r.Until.UTC().Format(time.RFC3339Nano)
 	}
-	if noteErr != nil {
-		notes = nil
-		if res.Err == nil {
-			res.Err = noteErr
-		}
+	return r.post(ctx, "/sessions/search", body, into)
+}
+
+// byScore chooses without a reranker: the library's order, the score rules for docs, books and notes, and the
+// usual count of each kind.
+func (r *Recaller) byScore(f found, shelf int) found {
+	return found{
+		code:     first(f.code, r.CodeHits),
+		sessions: first(f.sessions, r.SessionHits),
+		docs:     first(keep(f.docs, docKeeps), r.DocHits),
+		books:    first(keep(f.books, shelfKeeps), shelf),
 	}
-	// In turn, a note first: the score rules keep the first few that pass, so neither crowds out the other.
-	for i := 0; i < max(len(notes), len(passages)); i++ {
+}
+
+// inTurn is notes and passages one after the other, a note first, so that neither crowds out the other.
+func inTurn(notes, passages []ShelfHit) []ShelfHit {
+	var out []ShelfHit
+	for i := range max(len(notes), len(passages)) {
 		if i < len(notes) {
-			books = append(books, notes[i])
+			out = append(out, notes[i])
 		}
 		if i < len(passages) {
-			books = append(books, passages[i])
+			out = append(out, passages[i])
 		}
 	}
-	reranked := false
-	if rerank {
-		code, sessions, docs, books, reranked = r.rerank(parent, q, code, sessions, docs, books)
-		res.Reranked = reranked
+	return out
+}
+
+// unless is hits, or none when their search failed.
+func unless[T any](err error, hits []T) []T {
+	if err != nil {
+		return nil
 	}
-	if !reranked { // the score rules, and the usual counts
-		code = code[:min(len(code), r.CodeHits)]
-		sessions = sessions[:min(len(sessions), r.SessionHits)]
-		keptDocs := docs[:0]
-		for _, h := range docs {
-			if docKeeps(h) && len(keptDocs) < r.DocHits {
-				keptDocs = append(keptDocs, h)
-			}
+	return hits
+}
+
+// first is at most n of hits.
+func first[T any](hits []T, n int) []T { return hits[:min(len(hits), n)] }
+
+// keep is the hits that pass ok.
+func keep[T any](hits []T, ok func(T) bool) []T {
+	var out []T
+	for _, h := range hits {
+		if ok(h) {
+			out = append(out, h)
 		}
-		docs = keptDocs
 	}
-	kept := books[:0]
-	for _, h := range books {
-		if (reranked || shelfKeeps(h)) && len(kept) < shelf {
-			kept = append(kept, h)
-		}
-	}
-	books = kept
-	var n [4]int
-	res.Text, res.Hits, n, res.View = r.render(heading, budget, code, sessions, docs, books)
-	res.View.Query = q
-	res.CodeHits, res.SessionHits, res.DocHits, res.ShelfHits = n[0], n[1], n[2], n[3]
-	return res
+	return out
 }
 
 // others is hits without the excluded session's, at most n of them.
@@ -436,92 +441,70 @@ func (r *Recaller) post(ctx context.Context, path string, body any, into any) er
 	return json.NewDecoder(resp.Body).Decode(into)
 }
 
-// render lays out the hits inside the budget: code first, then what was said (each message once),
-// each hit's text cut to HitChars on one line (books and notes: shelfHitChars). A hit that would overrun the budget is left out, with everything after
-// it. It returns the hits that made it in, and how many of each kind (code, sessions, books and
-// notes).
-func (r *Recaller) render(heading string, budget int, code []CodeHit, sessions []SessionHit, docs []CodeHit, books []ShelfHit) (string, []Hit, [4]int, View) {
-	var none [4]int
-	if len(code) == 0 && len(sessions) == 0 && len(docs) == 0 && len(books) == 0 {
-		return "", nil, none, View{}
-	}
-	var hits []Hit
-	var v View
-	var b strings.Builder
+// render lays out the hits inside the budget: code first, then what was said (each message once), docs, books
+// and notes, each hit's text cut to HitChars on one line (books and notes: shelfHitChars). A hit that would
+// overrun the budget is left out, with the rest of its kind. The Result holds the hits that made it in.
+func (r *Recaller) render(heading string, budget int, f found) Result {
+	var (
+		b    strings.Builder
+		head string // the section's, until something is in it
+		hits []Hit
+		v    View
+	)
 	b.WriteString(heading)
-	used := b.Len()
-	nCode, nSess, nDoc, nShelf := 0, 0, 0, 0
-	add := func(head, item string) bool {
-		if used+len(head)+len(item) > budget {
+	add := func(item string, h Hit) bool {
+		if b.Len()+len(head)+len(item) > budget {
 			return false
 		}
-		b.WriteString(head)
-		b.WriteString(item)
-		used += len(head) + len(item)
+		b.WriteString(head + item)
+		head = ""
+		hits = append(hits, h)
 		return true
 	}
-	head := "\n## Code\n\n"
-	for _, h := range code {
+
+	head = "\n## Code\n\n"
+	for _, h := range f.code {
 		name := ""
 		if h.Name != "" {
 			name = " " + h.Name
 		}
-		if !add(head, fmt.Sprintf("- %s:%d%s\n  %s\n", h.BookID, h.Line, name, r.clip(h.Text))) {
+		if !add(fmt.Sprintf("- %s:%d%s\n  %s\n", h.BookID, h.Line, name, r.clip(h.Text)), Hit{ID: h.ID(), Score: h.Score}) {
 			break
 		}
-		head = ""
-		nCode++
-		hits = append(hits, Hit{ID: h.ID(), Score: h.Score})
 		v.Code = append(v.Code, codeItem(h))
 	}
 	head = "\n## Said in past sessions\n\n"
 	seen := map[string]bool{} // a message synced twice comes back twice; show it once
-	for _, h := range sessions {
+	for _, h := range f.sessions {
 		key := h.Who + "\x00" + h.Text
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		day := h.At
-		if len(day) >= 10 {
-			day = day[:10]
-		}
-		if !add(head, fmt.Sprintf("- %s, %s: %s\n", day, h.Who, r.clip(h.Text))) {
+		if !add(fmt.Sprintf("- %s, %s: %s\n", h.day(), h.Who, r.clip(h.Text)), Hit{ID: h.ID()}) {
 			break
 		}
-		head = ""
-		nSess++
-		hits = append(hits, Hit{ID: h.ID()})
 		v.Said = append(v.Said, sessionItem(h))
 	}
 	head = "\n## From the docs\n\n"
-	for _, h := range docs {
-		if !add(head, fmt.Sprintf("- %s:%d %s\n  %s\n", h.BookID, h.Line, h.Name, r.clip(h.Text))) {
+	for _, h := range f.docs {
+		if !add(fmt.Sprintf("- %s:%d %s\n  %s\n", h.BookID, h.Line, h.Name, r.clip(h.Text)), Hit{ID: fmt.Sprintf("doc:%s:%d", h.BookID, h.Line), Score: h.Score}) {
 			break
 		}
-		head = ""
-		nDoc++
-		hits = append(hits, Hit{ID: "doc:" + h.BookID + ":" + fmt.Sprint(h.Line), Score: h.Score})
-		v.Docs = append(v.Docs, docItem(h))
+		v.Docs = append(v.Docs, codeItem(h))
 	}
 	head = "\n## From the books and notes\n\n"
-	for _, h := range books {
-		where := fmt.Sprintf("%s #%d", h.BookID, h.Index)
-		if h.Kind == "note" {
-			where = "note " + h.BookID
-		}
-		if !add(head, fmt.Sprintf("- %s\n  %s\n", where, clipLine(h.Text, max(r.HitChars, shelfHitChars)))) {
+	for _, h := range f.books {
+		if !add(fmt.Sprintf("- %s\n  %s\n", h.where(), clipLine(h.Text, max(r.HitChars, shelfHitChars))), Hit{ID: h.ID(), Score: h.Score}) {
 			break
 		}
-		head = ""
-		nShelf++
-		hits = append(hits, Hit{ID: h.ID(), Score: h.Score})
 		v.Notes = append(v.Notes, shelfItem(h))
 	}
-	if nCode == 0 && nSess == 0 && nDoc == 0 && nShelf == 0 {
-		return "", nil, none, View{}
+	if len(hits) == 0 {
+		return Result{}
 	}
-	return strings.TrimRight(b.String(), "\n"), hits, [4]int{nCode, nSess, nDoc, nShelf}, v
+	return Result{Text: strings.TrimRight(b.String(), "\n"), Hits: hits, View: v,
+		CodeHits: len(v.Code), SessionHits: len(v.Said), DocHits: len(v.Docs), ShelfHits: len(v.Notes)}
 }
 
 // clip puts text on one line, collapsing whitespace, and cuts it to HitChars with an ellipsis.

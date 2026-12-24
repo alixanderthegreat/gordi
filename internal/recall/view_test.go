@@ -35,11 +35,11 @@ func TestSortWork(t *testing.T) {
 // TestRender_view: the view holds what the card shows, as items, in its order.
 func TestRender_view(t *testing.T) {
 	r := New("http://x", "")
-	_, _, _, v := r.render("# Search\n", 10000,
-		[]CodeHit{{BookID: "a/run.go", Line: 3, Name: "Run", Text: "// Run runs it once.\nfunc Run() {}"}},
-		[]SessionHit{{At: "2026-12-05T10:00:00Z", Who: "operator", Text: "retry once"}, {At: "2026-12-05T10:00:00Z", Who: "operator", Text: "retry once"}},
-		nil,
-		[]ShelfHit{{BookID: "a-note", Kind: "note", Text: "Retries hide flakes. More."}})
+	v := r.render("# Search\n", 10000, found{
+		code:     []CodeHit{{BookID: "a/run.go", Line: 3, Name: "Run", Text: "// Run runs it once.\nfunc Run() {}"}},
+		sessions: []SessionHit{{At: "2026-12-05T10:00:00Z", Who: "operator", Text: "retry once"}, {At: "2026-12-05T10:00:00Z", Who: "operator", Text: "retry once"}},
+		books:    []ShelfHit{{BookID: "a-note", Kind: "note", Text: "Retries hide flakes. More."}},
+	}).View
 	if len(v.Code) != 1 || v.Code[0].Where != "a/run.go:3" || v.Code[0].Summary != "Run runs it once." {
 		t.Errorf("code %+v", v.Code)
 	}
