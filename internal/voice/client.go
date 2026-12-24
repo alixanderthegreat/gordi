@@ -94,14 +94,18 @@ func (c *Client) Transcribe(ctx context.Context, path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
+	return c.TranscribeWAV(ctx, filepath.Base(path), f)
+}
 
+// TranscribeWAV returns the text spoken in wav; name is what the server is told the file is called.
+func (c *Client) TranscribeWAV(ctx context.Context, name string, wav io.Reader) (string, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
-	part, err := w.CreateFormFile("file", filepath.Base(path))
+	part, err := w.CreateFormFile("file", name)
 	if err != nil {
 		return "", err
 	}
-	if _, err := io.Copy(part, f); err != nil {
+	if _, err := io.Copy(part, wav); err != nil {
 		return "", err
 	}
 	_ = w.WriteField("model", c.STTModel)
