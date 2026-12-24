@@ -131,7 +131,7 @@ func TestPermissionGate(t *testing.T) {
 	loop := NewConversationLoop(&Config{Model: "m"}, NewNoAuthClient())
 	loop.PermManager = permissions.NewManager(permissions.ModePlan, rules)
 	g := loop.permissionGate(context.Background(), make(chan TurnEvent), call, "git push origin")
-	if g.action != gateSkip || g.result.IsError || g.result.Content[0].Text != "[Plan: bash git push origin]" || g.result.ToolUseID != "c1" || g.asked {
+	if g.action != gateSkip || g.result.IsError || g.result.Content[0].Text != planText("bash", "git push origin") || g.result.ToolUseID != "c1" || g.asked {
 		t.Errorf("plan %+v", g)
 	}
 	loop.PermManager = permissions.NewManager(permissions.ModeDefault, rules)

@@ -126,7 +126,7 @@ func TestPlanModeIsNotARefusal(t *testing.T) {
 		t.Fatalf("answered %d times, err = %v; want 6 and no error", len(results), err)
 	}
 	for i, r := range results {
-		if r.IsError || r.Content[0].Text != "[Plan: bash echo fenced]" {
+		if r.IsError || r.Content[0].Text != planText("bash", "echo fenced") {
 			t.Errorf("result %d changed: %q", i+1, r.Content[0].Text)
 		}
 	}

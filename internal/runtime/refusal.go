@@ -38,6 +38,14 @@ func IsRuleRefusal(text string) bool {
 	return strings.HasPrefix(text, ruleRefusalPrefix)
 }
 
+// planText is the tool result the model reads in plan mode, where nothing runs. Without the second
+// line it took the call for done, and made up what it had found.
+func planText(tool, summary string) string {
+	return "[Plan: " + tool + " " + summary + "]\n" +
+		"Not run: plan mode is on, so no tool runs, and you haven't seen what this one would show. " +
+		"Say what you would do and what you'd look for; state nothing as found or done."
+}
+
 // refusalText is the tool result the model reads when a call is refused. It says who refused,
 // what is fenced (fencedAction), and what to do now: not retry it, and not reach the same result
 // another way - another command, a script, a different tool.

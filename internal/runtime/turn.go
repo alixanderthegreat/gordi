@@ -218,7 +218,7 @@ func (loop *ConversationLoop) permissionGate(ctx context.Context, events chan<- 
 	decision, rule := pm.CheckRule(tb.name, RuleInput(tb.input))
 
 	if pm.Mode == permissions.ModePlan {
-		return gate{action: gateSkip, result: toolResult(tb.id, "[Plan: "+tb.name+" "+summary+"]", false)}
+		return gate{action: gateSkip, result: toolResult(tb.id, planText(tb.name, summary), false)}
 	}
 
 	switch decision {
