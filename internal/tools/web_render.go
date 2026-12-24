@@ -38,7 +38,12 @@ var (
 // browserNames are looked up on PATH, in order, when GORDI_BROWSER is not set.
 var browserNames = []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable"}
 
-// findBrowser is the browser to run: GORDI_BROWSER when set ("off" for none), else the first of browserNames on PATH.
+// windowsBrowsers are where Windows has them, under its folders for programs: none of them is on PATH there.
+// Edge comes with Windows.
+var windowsBrowsers = []string{`Google\Chrome\Application\chrome.exe`, `Chromium\Application\chrome.exe`, `Microsoft\Edge\Application\msedge.exe`}
+
+// findBrowser is the browser to run: GORDI_BROWSER when set ("off" for none), else the first of browserNames on
+// PATH, else the first of windowsBrowsers.
 func findBrowser(getenv func(string) string, look func(string) (string, error)) (string, bool) {
 	switch p := getenv("GORDI_BROWSER"); p {
 	case "off":
@@ -50,6 +55,15 @@ func findBrowser(getenv func(string) string, look func(string) (string, error)) 
 	for _, n := range browserNames {
 		if p, err := look(n); err == nil {
 			return p, true
+		}
+	}
+	for _, b := range windowsBrowsers {
+		for _, folder := range []string{"ProgramFiles", "ProgramFiles(x86)", "LocalAppData"} { // unset elsewhere
+			if dir := getenv(folder); dir != "" {
+				if p, err := look(dir + `\` + b); err == nil {
+					return p, true
+				}
+			}
 		}
 	}
 	return "", false
@@ -161,7 +175,7 @@ func browserRender(ctx context.Context, raw, selector string) (renderedPage, err
 	if err != nil {
 		return renderedPage{}, err
 	}
-	defer os.RemoveAll(dir)
+	defer removeProfile(dir)
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(path),
@@ -169,6 +183,11 @@ func browserRender(ctx context.Context, raw, selector string) (renderedPage, err
 		chromedp.Flag("disable-extensions", true),
 		chromedp.Flag("disable-sync", true),
 		chromedp.Flag("no-first-run", true),
+		// It is stopped soon, in the middle of what it would download for itself and leave in the temporary folder.
+		chromedp.Flag("disable-component-update", true),
+		chromedp.Env("TEMP="+dir, "TMP="+dir), // Windows' names for that folder
+		// chromedp's own two, and Edge signing a new profile in with the user's Windows account.
+		chromedp.Flag("disable-features", "Translate,BlinkGenPropertyTrees,msImplicitSignin"),
 	)
 	actx, cancelAlloc := chromedp.NewExecAllocator(ctx, opts...)
 	defer cancelAlloc()
@@ -244,6 +263,17 @@ func browserRender(ctx context.Context, raw, selector string) (renderedPage, err
 		return renderedPage{}, fmt.Errorf("web_fetch: %w: %q", errSelector, selector)
 	}
 	return renderedPage{URL: loc, Title: title, Text: strings.TrimSpace(res.Text), Scripts: res.Scripts, Inline: res.Inline}, nil
+}
+
+// removeProfile removes the browser's folder. Its last processes can hold files there for a moment after it is
+// gone, and Windows removes no open file.
+func removeProfile(dir string) {
+	for range 50 {
+		if os.RemoveAll(dir) == nil {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // waitForText waits until the page's text stops changing (two reads 300 ms apart agree), or settle passes.
