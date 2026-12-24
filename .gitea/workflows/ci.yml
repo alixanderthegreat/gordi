@@ -5,10 +5,12 @@ name: ci
 on: [push]
 jobs:
   go:
-    runs-on: golang-ffmpeg # the Go image with ffmpeg: the video tests skip without it
+    runs-on: golang-ffmpeg # the Go image with ffmpeg and Xvfb: the video and screenshot tests skip without them
     steps:
       - name: ffmpeg is there
         run: ffmpeg -version > /dev/null && ffprobe -version | head -1
+      - name: Xvfb is there
+        run: command -v Xvfb
       - name: fetch this commit
         run: |
           curl -fsSL -H "Authorization: token $TOKEN" -o /tmp/src.tar.gz \
