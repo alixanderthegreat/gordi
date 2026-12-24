@@ -229,3 +229,17 @@ func TestSessionsArePrivate(t *testing.T) {
 		}
 	}
 }
+
+// Sessions begun at the same reading of the clock have files of their own.
+func TestSessionIDsDiffer(t *testing.T) {
+	now := time.UnixMilli(1798129886121)
+	a, b, later := sessionID(now), sessionID(now), sessionID(now.Add(time.Millisecond))
+	if a == b {
+		t.Errorf("twice %s", a)
+	}
+	for _, id := range []string{a, b} {
+		if !strings.HasPrefix(id, "session-1798129886121") || len(id) != len("session-1798129886121297000") || id >= later {
+			t.Errorf("%s, before %s", id, later)
+		}
+	}
+}
