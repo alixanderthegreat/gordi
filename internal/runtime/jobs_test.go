@@ -68,7 +68,7 @@ func TestJobNewsGoesWithTheNextResults(t *testing.T) {
 	streak := 0
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second) // a question would wait for an answer
 	defer cancel()
-	if _, _, _, _, err := loop.runOneTurnStreaming(ctx, events, &streak); err != nil {
+	if _, err := loop.runOneTurnStreaming(ctx, events, &streak); err != nil {
 		t.Fatal(err)
 	}
 	last := loop.Session.Messages[len(loop.Session.Messages)-1].Content
