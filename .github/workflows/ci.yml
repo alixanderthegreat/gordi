@@ -13,6 +13,9 @@ jobs:
       # without this, the browser test can't start Chrome ("No usable sandbox"). gordi runs Chrome sandboxed.
       - name: allow the browser sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The browser's first start on a new runner can take longer than the 30 s a fetch may; the later ones take one.
+      - name: start the browser once
+        run: time timeout 180 "$(command -v chromium chromium-browser google-chrome | head -1)" --headless --dump-dom about:blank
       - name: vet
         run: go vet ./...
       - name: test
