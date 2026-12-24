@@ -19,6 +19,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/alixanderthegreat/gordi/internal/tools"
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // paste.go: what is pasted is text for the model, whole. Its first character never picks a mode, as
@@ -74,7 +75,7 @@ func (m Model) onPaste(text string) (tea.Model, tea.Cmd) {
 	if strings.Count(text, "\n") >= longPasteLines || utf8.RuneCountInString(text) > longPasteChars {
 		m, text = m.addPaste(text)
 	} else {
-		text = steadyText(text)
+		text = typeset.SteadyText(text)
 	}
 	var cmd tea.Cmd
 	m.textarea, cmd = m.textarea.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text), Paste: true})

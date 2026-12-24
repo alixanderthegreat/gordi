@@ -2,9 +2,11 @@ package tui
 
 import (
 	"fmt"
+	"strings"
+
 	"github.com/alixanderthegreat/gordi/internal/api"
 	"github.com/alixanderthegreat/gordi/internal/runtime"
-	"strings"
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // renderHistory reconstructs a resumed session's past turns into the same visual shape the live
@@ -15,7 +17,7 @@ import (
 //
 // "Thinking" content is never persisted to session messages in the first place (see
 // runtime.runOneTurnStreaming's own comment on why), so there's nothing to reconstruct for it here.
-func renderHistory(messages []api.Message, md *mdStore) string {
+func renderHistory(messages []api.Message, md *typeset.Blocks) string {
 	if len(messages) == 0 {
 		return ""
 	}
@@ -83,7 +85,7 @@ func renderHistory(messages []api.Message, md *mdStore) string {
 				}
 			}
 			if len(texts) > 0 {
-				sb.WriteString(assistantLabelStyle.Render("Gordi") + ": " + md.mark(strings.Join(texts, "\n")) + "\n\n")
+				sb.WriteString(assistantLabelStyle.Render("Gordi") + ": " + md.Mark(strings.Join(texts, "\n")) + "\n\n")
 			}
 			for _, line := range toolLines {
 				sb.WriteString(line + "\n")

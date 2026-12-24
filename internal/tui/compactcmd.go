@@ -4,6 +4,8 @@ import (
 	"context"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // repaintHistory rebuilds the scrollback from the session's saved messages
@@ -12,10 +14,10 @@ import (
 // colors in as escape codes, so rendering the conversation again is the only
 // way to restyle them. Transient lines that aren't saved messages - command
 // output, notices - fall away on the repaint; the saved conversation is what
-// matters. A fresh mdStore is used so the markdown re-renders under the new
+// matters. A fresh typeset.Blocks is used so the markdown re-renders under the new
 // theme instead of returning its cached (old-theme) output.
 func (m *Model) repaintHistory() {
-	m.md = newMDStore()
+	m.md = typeset.NewBlocks()
 	buf := ""
 	if m.loop.Session != nil && len(m.loop.Session.Messages) > 0 {
 		buf += renderHistory(m.loop.Session.Messages, m.md)

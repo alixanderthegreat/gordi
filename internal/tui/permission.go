@@ -10,6 +10,7 @@ import (
 
 	"github.com/alixanderthegreat/gordi/internal/permissions"
 	"github.com/alixanderthegreat/gordi/internal/runtime"
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // permission.go: the box that asks before a tool runs. It spans the screen and shows all of what's
@@ -35,7 +36,7 @@ func (m Model) permBodyLines() []string {
 	add := func(style *lipgloss.Style, prefix, text string) {
 		text = strings.ReplaceAll(strings.TrimRight(text, "\n"), "\t", "    ")
 		for _, l := range strings.Split(text, "\n") {
-			w := strings.Split(strings.TrimRight(wrapAtSpaces(prefix+l, width), " \n"), "\n")
+			w := strings.Split(strings.TrimRight(typeset.Wrap(prefix+l, width), " \n"), "\n")
 			for _, wl := range w {
 				wl = strings.TrimRight(wl, " ")
 				if style != nil {

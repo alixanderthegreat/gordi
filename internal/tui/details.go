@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // details.go: Ctrl+O, every tool call of the session in full. The transcript shows each call in a
@@ -66,7 +67,7 @@ func (m Model) detailContent() string {
 	if m.details == detailThinking {
 		text = renderThoughts(m.thoughts)
 	}
-	return wrapMarked(text, max(m.width, 20))
+	return typeset.WrapMarked(text, max(m.width, 20))
 }
 
 // setDetailText puts the open view's text in its viewport.
@@ -261,10 +262,10 @@ func setAnswerTools(names []string) {
 // answerDisplay is how an answer tool's result shows in the transcript: its header line, then
 // the whole answer as markdown (a placeholder in md) - it's there to be read. ok is false for
 // anything that isn't an answer: one line only, or a "couldn't …" failure.
-func answerDisplay(result string, md *mdStore) (header, body string, ok bool) {
+func answerDisplay(result string, md *typeset.Blocks) (header, body string, ok bool) {
 	head, answer, found := strings.Cut(result, "\n\n")
 	if !found || strings.HasPrefix(result, "couldn't ") {
 		return "", "", false
 	}
-	return head, md.mark(answer), true
+	return head, md.Mark(answer), true
 }

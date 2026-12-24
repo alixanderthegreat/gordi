@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 func typeRun(m Model, s string) Model {
@@ -23,7 +25,7 @@ func TestAWordIsNotAKey(t *testing.T) {
 		}
 	}
 	m, _ := mouseModel(t, "", 80, 30)
-	if m = typeRun(m, "👨‍⚖️"); m.input() != steadyText("👨‍⚖️") {
+	if m = typeRun(m, "👨‍⚖️"); m.input() != typeset.SteadyText("👨‍⚖️") {
 		t.Errorf("an emoji came apart: %q", m.input())
 	}
 	m, _ = mouseModel(t, "", 80, 30)

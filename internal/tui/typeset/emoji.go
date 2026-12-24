@@ -1,11 +1,13 @@
-package tui
+package typeset
 
 import (
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/kyokomi/emoji/v2"
+	"github.com/mattn/go-runewidth"
 	"github.com/rivo/uniseg"
 )
 
@@ -31,10 +33,10 @@ var revCodes = sync.OnceValue(func() map[string]string {
 	return out
 })
 
-// unsteadyEmoji says a grapheme is an emoji whose drawn width depends on the terminal: one with
+// UnsteadyEmoji says a grapheme is an emoji whose drawn width depends on the terminal: one with
 // a joiner, a variation selector, a keycap, a skin tone, flag letters or tag characters.
-func unsteadyEmoji(g string) bool {
-	if steadyWidth(g) {
+func UnsteadyEmoji(g string) bool {
+	if SteadyWidth(g) {
 		return false
 	}
 	for _, r := range g {
@@ -58,15 +60,15 @@ func shortcodeFor(g string) string {
 			return c
 		}
 	}
-	if first := string([]rune(g)[:1]); steadyWidth(first) {
+	if first := string([]rune(g)[:1]); SteadyWidth(first) {
 		return first
 	}
 	return "�"
 }
 
-// steadyText is s with each unsteady emoji drawn as its shortcode. Text without one is returned
+// SteadyText is s with each unsteady emoji drawn as its shortcode. Text without one is returned
 // as it is.
-func steadyText(s string) string {
+func SteadyText(s string) string {
 	if !strings.ContainsFunc(s, func(r rune) bool { return r >= 0x2000 }) {
 		return s
 	}
@@ -75,7 +77,7 @@ func steadyText(s string) string {
 	gr := uniseg.NewGraphemes(s)
 	for gr.Next() {
 		g := gr.Str()
-		if unsteadyEmoji(g) {
+		if UnsteadyEmoji(g) {
 			b.WriteString(shortcodeFor(g))
 			changed = true
 			continue
@@ -86,4 +88,19 @@ func steadyText(s string) string {
 		return s
 	}
 	return b.String()
+}
+
+// SteadyWidth says an emoji is drawn two columns wide by any terminal, so the row is as wide on
+// screen as it was laid out. Only a single code point holds that: anything built from
+// several - joined sequences (👨‍🦯), skin tones (👋🏻 is 👋 and a modifier), flags (pairs of
+// letters, or 🏴 and tag characters), keycaps - is drawn as its parts by many terminals, while
+// every width measure calls it two. A text symbol asking for emoji form (⁉️) is one column to
+// some measures, so the width must also be two by both. A wider or narrower glyph shifts the row,
+// and if it wraps, the frame is a line taller than the screen. They aren't resolved from
+// their shortcode either, and the screen draws them as their shortcodes (SteadyText).
+func SteadyWidth(e string) bool {
+	if r := []rune(strings.TrimSuffix(e, "\ufe0f")); len(r) != 1 {
+		return false
+	}
+	return ansi.StringWidth(e) == 2 && runewidth.StringWidth(e) == 2
 }

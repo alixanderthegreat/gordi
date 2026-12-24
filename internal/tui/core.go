@@ -19,6 +19,7 @@ import (
 	"github.com/alixanderthegreat/gordi/internal/permissions"
 	"github.com/alixanderthegreat/gordi/internal/runtime"
 	"github.com/alixanderthegreat/gordi/internal/tools"
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 	"github.com/alixanderthegreat/gordi/internal/version"
 )
 
@@ -128,8 +129,8 @@ type Model struct {
 	noticeN       int
 
 	// Markdown rendering of streamed text.
-	md      *mdStore
-	wrapped *wrapCache
+	md      *typeset.Blocks
+	wrapped *typeset.Cache
 	mdOpen  bool
 	mdStart int
 	mdText  string
@@ -208,7 +209,7 @@ func NewModel(cfg *runtime.Config, loop *runtime.ConversationLoop) Model {
 	sp.Style = lipgloss.NewStyle().Foreground(currentTheme.Primary)
 
 	setAnswerTools(cfg.AnswerTools)
-	md := newMDStore()
+	md := typeset.NewBlocks()
 	buf := ""
 	if msgs := loop.Session.Messages; len(msgs) > 0 {
 		// Without this a resumed history would sit unseen.
@@ -228,7 +229,7 @@ func NewModel(cfg *runtime.Config, loop *runtime.ConversationLoop) Model {
 		voice:      newVoiceState(cfg),
 		tools:      toolsFromHistory(loop.Session.Messages),
 		md:         md,
-		wrapped:    &wrapCache{},
+		wrapped:    &typeset.Cache{},
 		gaugeSnap:  loop.Gauge(),
 	}
 	m.sendModeEvent("start")
@@ -448,11 +449,11 @@ func (m Model) startTurn(text string) (tea.Model, tea.Cmd) {
 // hintLine lists the chat screen's keys.
 const hintLine = "Enter=chat  ?=search  +=tell  .=write  !=shell  /=command  Alt+Enter=newline"
 
-// View draws the current screen, without the softBreaks (select.go), which no terminal should see, and
+// View draws the current screen, without the softBreaks (typeset), which no terminal should see, and
 // without the spaces that only pad its rows (rowtrim.go), so the terminal's own selection copies the text
 // and not the padding.
 func (m Model) View() string {
-	return trimRowEnds(dropBreaks(m.view()))
+	return typeset.TrimRowEnds(typeset.DropBreaks(m.view()))
 }
 
 // view draws the current screen.
@@ -698,9 +699,9 @@ func (m Model) resizeViewport() Model {
 func (m Model) refreshViewport() Model {
 	atBottom := m.viewport.AtBottom()
 	width := m.viewport.Width
-	content := m.md.expand(m.viewBuf+m.streamBuf, width)
+	content := m.md.Expand(m.viewBuf+m.streamBuf, width, currentTheme == LightTheme)
 	if width > 0 {
-		content = m.wrapped.wrap(content, width)
+		content = m.wrapped.Wrap(content, width)
 	}
 	if m.details == noDetails {
 		m = m.keepSelection(m.chatText, content)

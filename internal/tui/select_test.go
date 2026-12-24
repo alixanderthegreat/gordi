@@ -3,7 +3,6 @@ package tui
 import (
 	"errors"
 	"fmt"
-	"math/rand"
 	"strings"
 	"testing"
 	"time"
@@ -69,7 +68,7 @@ const longCommand = "sudo cp ~/src/example/systemd/report.* /etc/systemd/system/
 // margin, and the screen shows what is selected, says it was copied, and never holds a softBreak.
 func TestDragCopiesTheTextAsWritten(t *testing.T) {
 	m, got := mouseModel(t, "", 50, 30)
-	m.viewBuf = m.md.mark("Run this:\n\n```\n" + longCommand + "\nif true; then\n    ls\nfi\n```\n\n- a point that is long enough to be wrapped onto a second row, and hung there\n- another")
+	m.viewBuf = m.md.Mark("Run this:\n\n```\n" + longCommand + "\nif true; then\n    ls\nfi\n```\n\n- a point that is long enough to be wrapped onto a second row, and hung there\n- another")
 	m = m.refreshViewport()
 	m.viewport.GotoTop()
 	rows := strings.Split(ansi.Strip(m.View()), "\n")
@@ -102,30 +101,6 @@ func TestDragCopiesTheTextAsWritten(t *testing.T) {
 	drag(m, x+3, at("another"), x, at("another"))
 	if *got != "anot" {
 		t.Errorf("a backwards drag copied %q", *got)
-	}
-}
-
-// TestWrappedTextJoinsAgain: whatever the text and the width, all of it selected is what was written.
-func TestWrappedTextJoinsAgain(t *testing.T) {
-	r := rand.New(rand.NewSource(1))
-	words := []string{"a", "go", "law-of-least-effort", "/etc/systemd/system/report.timer", "日本語の文字", "x=1,", "\x1b[1mbold\x1b[0m", "two  spaces", "é", "https://example.com/a-very-long/path?with=a&query=that-goes-on"}
-	for i := range 600 {
-		var lines []string
-		for range 1 + r.Intn(4) {
-			var ws []string
-			for range 1 + r.Intn(12) {
-				ws = append(ws, words[r.Intn(len(words))])
-			}
-			lines = append(lines, strings.Join(ws, " "))
-		}
-		in, width := strings.Join(lines, "\n"), 8+r.Intn(60)
-		rows := strings.Split(wrapMarked(in, width), "\n")
-		if got := textBetween(rows, spot{0, 0}, spot{len(rows) - 1, width}); got != ansi.Strip(in) {
-			t.Fatalf("%d, width %d:\ngot  %q\nwant %q", i, width, got, ansi.Strip(in))
-		}
-		if got, want := dropBreaks(strings.Join(rows, "\n")), wrapAtSpaces(in, width); got != want {
-			t.Fatalf("%d, width %d: the marks changed the rows:\ngot  %q\nwant %q", i, width, got, want)
-		}
 	}
 }
 

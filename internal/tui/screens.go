@@ -17,6 +17,7 @@ import (
 
 	"github.com/alixanderthegreat/gordi/internal/auth"
 	"github.com/alixanderthegreat/gordi/internal/runtime"
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // modelEntry is one choice in the /model picker.
@@ -452,7 +453,7 @@ func (m Model) viewAskUser() string {
 	lines := []string{headerStyle.Render("Agent Question"), ""}
 
 	// A long question is cut to fit the screen; it's in the chat in full.
-	wrapped := strings.Split(wrapAtSpaces(m.askUserQuestion, max(10, boxW-8)), "\n")
+	wrapped := strings.Split(typeset.Wrap(m.askUserQuestion, max(10, boxW-8)), "\n")
 	cut := false
 	if room := m.height - 15; len(wrapped) > room {
 		wrapped, cut = wrapped[:max(1, room-1)], true
@@ -542,17 +543,17 @@ func waitForStream(ch <-chan runtime.TurnEvent) tea.Cmd {
 func turnEventMsg(ev runtime.TurnEvent) tea.Msg {
 	switch ev.Type {
 	case runtime.TurnEventTextDelta:
-		return streamDeltaMsg{text: printable(ev.Text)}
+		return streamDeltaMsg{text: typeset.Printable(ev.Text)}
 	case runtime.TurnEventThinkingDelta:
-		return streamThinkingMsg{text: printable(ev.Text)}
+		return streamThinkingMsg{text: typeset.Printable(ev.Text)}
 	case runtime.TurnEventToolStart:
-		return streamToolMsg{name: ev.ToolName, input: printable(ev.ToolInput), args: ev.ToolArgs}
+		return streamToolMsg{name: ev.ToolName, input: typeset.Printable(ev.ToolInput), args: ev.ToolArgs}
 	case runtime.TurnEventToolDraft:
 		return streamToolDraftMsg{key: "draft " + ev.ToolName, text: draftLine(ev.ToolName, ev.ToolInput, ev.DraftBytes)}
 	case runtime.TurnEventToolProgress:
 		return streamToolDraftMsg{key: "progress " + ev.ToolName, text: progressLine(ev.ToolName, ev.ToolInput)}
 	case runtime.TurnEventToolDone:
-		return streamToolDoneMsg{name: ev.ToolName, result: printable(ev.ToolResult), failed: ev.ToolFailed}
+		return streamToolDoneMsg{name: ev.ToolName, result: typeset.Printable(ev.ToolResult), failed: ev.ToolFailed}
 	case runtime.TurnEventUsage:
 		return streamUsageMsg{inputTokens: ev.InputTokens, outputTokens: ev.OutputTokens, cachedTokens: ev.CachedTokens,
 			calls: ev.Calls, lastIn: ev.LastInputTokens, lastCached: ev.LastCachedTokens, gauge: ev.Gauge}
@@ -565,13 +566,13 @@ func turnEventMsg(ev runtime.TurnEvent) tea.Msg {
 	case runtime.TurnEventAskUser:
 		return streamAskUserMsg{question: ev.ToolInput, reply: ev.AskUserReply}
 	case runtime.TurnEventNote:
-		return streamNoteMsg{text: printable(ev.Text)}
+		return streamNoteMsg{text: typeset.Printable(ev.Text)}
 	case runtime.TurnEventWarning:
-		return streamWarnMsg{text: printable(ev.Text)}
+		return streamWarnMsg{text: typeset.Printable(ev.Text)}
 	case runtime.TurnEventCompacting:
 		return streamCompactingMsg{}
 	case runtime.TurnEventCompacted:
-		return streamCompactedMsg{summary: printable(ev.Text)}
+		return streamCompactedMsg{summary: typeset.Printable(ev.Text)}
 	}
 	return nil
 }

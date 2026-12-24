@@ -1,13 +1,17 @@
 package tui
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
+)
 
 // userText is how the user's message shows in the transcript: their label, then the message
 // rendered as markdown like a reply, so a list, a table or a code block reads as it does in their
 // editor. It's filtered by printable first (a paste can carry control characters), and each line
 // break they typed is kept: in markdown a single newline joins lines into one paragraph.
-func userText(text string, md *mdStore) string {
-	return userLabelStyle.Render("You") + ": " + md.mark(keepLineBreaks(printable(text))) + "\n"
+func userText(text string, md *typeset.Blocks) string {
+	return userLabelStyle.Render("You") + ": " + md.Mark(keepLineBreaks(typeset.Printable(text))) + "\n"
 }
 
 // keepLineBreaks makes each single newline a markdown hard break (two spaces at the line's end),

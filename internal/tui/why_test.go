@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // TestAReasonLeadsTheCommand: a command's reason comes first with the command under it, live and resumed;
@@ -24,11 +25,11 @@ func TestAReasonLeadsTheCommand(t *testing.T) {
 		{"other", map[string]any{"command": "make", "why": "Build it"}, "  ◆ other: make"},
 	} {
 		command := c.args["command"].(string)
-		if got := ansi.Strip(toolStart(c.name, c.args, command)); trimRowEnds(got) != c.want {
+		if got := ansi.Strip(toolStart(c.name, c.args, command)); typeset.TrimRowEnds(got) != c.want {
 			t.Errorf("toolStart(%v) =\n%s\nwant\n%s", c.args, got, c.want)
 		}
 		past := ansi.Strip(renderHistory([]api.Message{{Role: "assistant", Content: []api.ContentBlock{{Type: "tool_use", ID: "1", Name: c.name, Input: c.args}}}}, nil))
-		if !strings.Contains(trimRowEnds(past), c.want) {
+		if !strings.Contains(typeset.TrimRowEnds(past), c.want) {
 			t.Errorf("resumed: %q\nwant %q", past, c.want)
 		}
 	}

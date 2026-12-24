@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // TestResumedTranscriptWraps: what's there before any new output - a resumed session - is wrapped
@@ -40,8 +41,8 @@ func TestResumedAnswerToolShownWhole(t *testing.T) {
 		{Role: "user", Content: []api.ContentBlock{{Type: "tool_result", ToolUseID: "c", Content: []api.ContentBlock{{Type: "text",
 			Text: "business answered (~2.5k tokens, 77s). It saw only what you gave it.\n\n" + strings.Repeat("Any engineer can learn Kubernetes. ", 40) + "Final word."}}}}},
 	}
-	md := newMDStore()
-	plain := strings.Join(strings.Fields(ansi.Strip(md.expand(renderHistory(msgs, md), 100))), " ") // wrapped, so whitespace-collapsed
+	md := typeset.NewBlocks()
+	plain := strings.Join(strings.Fields(ansi.Strip(md.Expand(renderHistory(msgs, md), 100, false))), " ") // wrapped, so whitespace-collapsed
 	if !strings.Contains(plain, "Final word.") || strings.Contains(plain, "[Ctrl+O]") {
 		t.Errorf("resumed answer cut short (%d bytes):\n%q", len(plain), plain[max(0, len(plain)-300):])
 	}
@@ -58,7 +59,7 @@ func TestWrapKeepsHyphenatedWordsWhole(t *testing.T) {
 	if !strings.Contains(view, "out-of-band-retries") {
 		t.Errorf("out-of-band-retries was split:\n%s", view)
 	}
-	if strings.Contains(view, nbHyphen) {
+	if strings.Contains(view, "\u2011") {
 		t.Errorf("a non-breaking hyphen was left in:\n%s", view)
 	}
 	for _, line := range strings.Split(view, "\n") {

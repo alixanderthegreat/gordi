@@ -6,6 +6,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 func TestShortcodeQuery(t *testing.T) {
@@ -121,22 +123,22 @@ func TestEmojiRowWidth(t *testing.T) {
 	var got []string
 	for _, m := range emojiMatches("rob", completeMax) {
 		got = append(got, m.Emoji)
-		if !steadyWidth(m.Emoji) {
+		if !typeset.SteadyWidth(m.Emoji) {
 			t.Errorf("%s %s offered: its width isn't steady", m.Emoji, m.Code)
 		}
 	}
 	for _, m := range emojiMatches("wav", completeMax) {
-		if !steadyWidth(m.Emoji) || len([]rune(strings.TrimSuffix(m.Emoji, "\ufe0f"))) != 1 {
+		if !typeset.SteadyWidth(m.Emoji) || len([]rune(strings.TrimSuffix(m.Emoji, "\ufe0f"))) != 1 {
 			t.Errorf(":wav offers %s %s, built from several code points", m.Emoji, m.Code)
 		}
 	}
 	for _, e := range []string{"👋🏻", "🏴\U000E0067\U000E0062\U000E0077\U000E006C\U000E0073\U000E007F", "🇺🇸", "1️⃣", "👨‍🦯", "⁉️"} {
-		if steadyWidth(e) || !unsteadyEmoji(e) {
+		if typeset.SteadyWidth(e) || !typeset.UnsteadyEmoji(e) {
 			t.Errorf("%q counted steady", e)
 		}
 	}
 	for _, e := range []string{"👋", "🤖", "🌊", "✅", "🧱"} {
-		if !steadyWidth(e) {
+		if !typeset.SteadyWidth(e) {
 			t.Errorf("%q counted unsteady", e)
 		}
 	}

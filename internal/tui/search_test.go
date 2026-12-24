@@ -87,7 +87,7 @@ func TestQuestionMarkSearches(t *testing.T) {
 	}
 	next, _ = m.Update(done)
 	m = next.(Model)
-	view := plain(m.md.expand(m.viewBuf, 120))
+	view := plain(m.md.Expand(m.viewBuf, 120, false))
 	for _, want := range []string{"Code", "app/run.go:9  run", "func run() retries twice", "Notes and books", "note a-note", "These go with your next > message"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view lacks %q:\n%s", want, view)
@@ -107,8 +107,8 @@ func TestChatMarkSends(t *testing.T) {
 	}
 	m.textarea.SetValue("> hello there")
 	next, _ := m.handleSubmit()
-	if m = next.(Model); m.state != stateBusy || !strings.Contains(plain(m.md.expand(m.viewBuf, 120)), "hello there") {
-		t.Errorf("> message: state %v, view %q", m.state, plain(m.md.expand(m.viewBuf, 120)))
+	if m = next.(Model); m.state != stateBusy || !strings.Contains(plain(m.md.Expand(m.viewBuf, 120, false)), "hello there") {
+		t.Errorf("> message: state %v, view %q", m.state, plain(m.md.Expand(m.viewBuf, 120, false)))
 	}
 	if m.streamCancel != nil {
 		m.streamCancel()
@@ -213,7 +213,7 @@ func TestDotWrites(t *testing.T) {
 	if cmd != nil || m.state != stateInput || len(m.loop.Session.Messages) != 1 {
 		t.Fatalf("cmd %v, state %v, messages %d", cmd != nil, m.state, len(m.loop.Session.Messages))
 	}
-	if v := plain(m.md.expand(m.viewBuf, 120)); !strings.Contains(v, "the reader is the last kronk") || !strings.Contains(v, "no model called") {
+	if v := plain(m.md.Expand(m.viewBuf, 120, false)); !strings.Contains(v, "the reader is the last kronk") || !strings.Contains(v, "no model called") {
 		t.Errorf("view %q", v)
 	}
 	if plain(m.renderInputArea()) == "" {

@@ -3,11 +3,12 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/alixanderthegreat/gordi/internal/paths"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/alixanderthegreat/gordi/internal/paths"
 
 	tea "github.com/charmbracelet/bubbletea"
 )

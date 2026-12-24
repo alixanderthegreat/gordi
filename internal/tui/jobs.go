@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/alixanderthegreat/gordi/internal/tools"
+	"github.com/alixanderthegreat/gordi/internal/tui/typeset"
 )
 
 // jobs.go: commands running in the background. Ctrl+B sends the running one there, and so does a
@@ -60,7 +61,7 @@ func (m Model) handleJobsCommand(fields []string) (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case len(fields) == 1:
-		return m.say(printable(jobs.List()))
+		return m.say(typeset.Printable(jobs.List()))
 	case len(fields) == 3 && fields[1] == "stop":
 		id, err := strconv.Atoi(strings.TrimPrefix(fields[2], "#"))
 		if err != nil {
@@ -70,7 +71,7 @@ func (m Model) handleJobsCommand(fields []string) (tea.Model, tea.Cmd) {
 		if err != nil {
 			return m.sayErr(err.Error())
 		}
-		return m.say(printable(said))
+		return m.say(typeset.Printable(said))
 	}
 	return m.sayErr(jobsUsage)
 }
@@ -106,7 +107,7 @@ func callWhy(name string, args map[string]any) string {
 	if name != "bash" {
 		return ""
 	}
-	return truncate(strings.Join(strings.Fields(printable(why)), " "), 200)
+	return truncate(strings.Join(strings.Fields(typeset.Printable(why)), " "), 200)
 }
 
 // toolLabel is a tool's name, saying when the call runs in the background.
