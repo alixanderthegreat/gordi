@@ -34,6 +34,7 @@ func NewClient(apiKey, model string) *Client {
 // when the stream ends or ctx is done.
 func (c *Client) StreamResponse(ctx context.Context, req CreateMessageRequest) (<-chan StreamEvent, error) {
 	req.Stream = true
+	req.Messages = withoutVideos(req.Messages)
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)

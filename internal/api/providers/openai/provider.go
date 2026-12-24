@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"github.com/alixanderthegreat/gordi/internal/paths"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
@@ -72,6 +74,10 @@ type Client struct {
 
 	// blind is set once the server has shown it drops images (images.go).
 	blind atomic.Bool
+
+	// refused holds the images and videos the server wouldn't take, with the note each goes as (media.go).
+	refusedMu sync.Mutex
+	refused   map[[sha256.Size]byte]string
 }
 
 // ---- wire types ----
@@ -101,11 +107,15 @@ func (m oaiMessage) MarshalJSON() ([]byte, error) {
 	}{m.Role, content, m.ToolCalls, m.ToolCallID})
 }
 
-// oaiPart is one part of a message's content: text or an image.
+// oaiPart is one part of a message's content: text, an image or a video.
 type oaiPart struct {
 	Type     string       `json:"type"`
 	Text     string       `json:"text,omitempty"`
 	ImageURL *oaiImageURL `json:"image_url,omitempty"`
+
+	// A video, as goin and vLLM take it: its frames as data URLs, and how many there are to a second.
+	Video []string `json:"video,omitempty"`
+	FPS   float64  `json:"fps,omitempty"`
 }
 
 // oaiImageURL holds an image, here always as a data URL.
@@ -225,7 +235,7 @@ func strPtr(s string) *string { return &s }
 
 // buildRequest translates req into a chat-completions request.
 func (c *Client) buildRequest(req api.CreateMessageRequest) (*oaiRequest, error) {
-	msgs := onlyTheNewestImages(convertMessages(req.System, req.Messages))
+	msgs := withinBytes(c.withoutRefused(convertMessages(req.System, req.Messages)), maxMediaBytes)
 	if c.blind.Load() {
 		msgs = withoutImages(msgs)
 	}
@@ -280,7 +290,8 @@ func convertMessages(system string, msgs []api.Message) []oaiMessage {
 func convertUser(blocks []api.ContentBlock) []oaiMessage {
 	var out []oaiMessage
 	var texts []string
-	var images, toolImages []oaiPart
+	var images, toolImages []oaiPart // and videos
+	returned := "image"
 	for _, b := range blocks {
 		switch b.Type {
 		case "tool_result":
@@ -292,6 +303,9 @@ func convertUser(blocks []api.ContentBlock) []oaiMessage {
 				if inner.Type == "image" && inner.Source != nil {
 					toolImages = append(toolImages, imagePart(inner.Source))
 				}
+				if inner.Video != nil {
+					toolImages, returned = append(toolImages, videoPart(inner.Video)), "video"
+				}
 			}
 			out = append(out, oaiMessage{Role: "tool", Content: strPtr(strings.Join(lines, "\n")), ToolCallID: b.ToolUseID})
 		case "text":
@@ -302,11 +316,15 @@ func convertUser(blocks []api.ContentBlock) []oaiMessage {
 			if b.Source != nil {
 				images = append(images, imagePart(b.Source))
 			}
+		case "video":
+			if b.Video != nil {
+				images = append(images, videoPart(b.Video))
+			}
 		}
 	}
 	if len(toolImages) > 0 {
 		// A tool message carries text only, so its images follow as a user message.
-		parts := append([]oaiPart{{Type: "text", Text: "[The image the tool call above returned]"}}, toolImages...)
+		parts := append([]oaiPart{{Type: "text", Text: "[The " + returned + " the tool call above returned]"}}, toolImages...)
 		out = append(out, oaiMessage{Role: "user", Parts: parts})
 	}
 	switch {
@@ -342,6 +360,15 @@ func convertAssistant(blocks []api.ContentBlock) oaiMessage {
 		msg.Content = strPtr(strings.Join(texts, "\n"))
 	}
 	return msg
+}
+
+// videoPart is a video as its frames' data URLs.
+func videoPart(v *api.VideoSource) oaiPart {
+	p := oaiPart{Type: "video", FPS: v.FPS}
+	for _, f := range v.Frames {
+		p.Video = append(p.Video, "data:"+v.MediaType+";base64,"+f)
+	}
+	return p
 }
 
 // imagePart is an image as a data-URL part.
@@ -394,6 +421,9 @@ func (c *Client) StreamResponse(ctx context.Context, req api.CreateMessageReques
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
+		if c.refuse(r.Messages, resp.StatusCode, string(msg)) {
+			return c.StreamResponse(ctx, req) // without the one refused, so each is refused once at most
+		}
 		return nil, fmt.Errorf("openai: API error %d: %s", resp.StatusCode, msg)
 	}
 

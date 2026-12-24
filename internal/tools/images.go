@@ -60,6 +60,10 @@ func LoadImage(path string) (api.ContentBlock, int, error) {
 // bare, quoted ('...' or "..."), have its spaces escaped with backslashes, or be a file:// URI -
 // the forms terminals paste for a dropped file.
 func ImagePathsIn(text string) []string {
+	return pathsIn(text, func(path string) bool { return ImageMediaType(path) != "" })
+}
+
+func pathsIn(text string, wanted func(path string) bool) []string {
 	var paths []string
 	seen := map[string]bool{}
 	for _, word := range shellWords(text) {
@@ -73,11 +77,15 @@ func ImagePathsIn(text string) []string {
 				word = filepath.Join(home, word[2:])
 			}
 		}
-		if ImageMediaType(word) == "" || seen[word] {
+		if !wanted(word) {
+			continue
+		}
+		full, err := filepath.Abs(word) // a.png and ./a.png are one
+		if err != nil || seen[full] {
 			continue
 		}
 		if info, err := os.Stat(word); err == nil && info.Mode().IsRegular() {
-			seen[word] = true
+			seen[full] = true
 			paths = append(paths, word)
 		}
 	}

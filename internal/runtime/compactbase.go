@@ -34,7 +34,7 @@ type CompactionState struct {
 }
 
 // EstimateTokens roughly counts what messages cost to send: text and tool
-// arguments by length, images at a flat rate.
+// arguments by length, images at a flat rate, videos by their size.
 func EstimateTokens(messages []api.Message) int {
 	total := 0
 	for _, msg := range messages {
@@ -46,18 +46,24 @@ func EstimateTokens(messages []api.Message) int {
 					total += len(data) / charsPerToken
 				}
 			}
-			if cb.Type == "image" {
-				total += api.ImageTokens
-			}
+			total += mediaTokens(cb)
 			for _, in := range cb.Content {
 				total += len(in.Text) / charsPerToken
-				if in.Type == "image" {
-					total += api.ImageTokens
-				}
+				total += mediaTokens(in)
 			}
 		}
 	}
 	return total
+}
+
+func mediaTokens(b api.ContentBlock) int {
+	switch {
+	case b.Type == "image":
+		return api.ImageTokens
+	case b.Video != nil:
+		return b.Video.Tokens
+	}
+	return 0
 }
 
 // compactionThreshold is the input size, in tokens, at which compaction
@@ -164,6 +170,8 @@ func buildTranscript(prevSummary string, messages []api.Message, words int) stri
 				sb.WriteString("\n")
 			case "image":
 				sb.WriteString("[An image]\n")
+			case "video":
+				sb.WriteString("[A video]\n")
 			case "tool_use":
 				fmt.Fprintf(&sb, "[Tool call: %s]\n", cb.Name)
 			case "tool_result":

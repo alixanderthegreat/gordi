@@ -52,13 +52,13 @@ func TestSystemPromptParts(t *testing.T) {
 func TestUserMessageShellNotes(t *testing.T) {
 	loop := newScriptedLoop(&scriptedClient{}, nil)
 	loop.NoteShellCommand("echo hi", "hi", nil)
-	loop.appendUserMessage("")
+	loop.appendUserMessage(context.Background(), "")
 	only := loop.Session.Messages[0].Content[0].Text
 	if !strings.Contains(only, "echo hi") || strings.HasSuffix(only, "\n\n") {
 		t.Errorf("notes alone %q", only)
 	}
 	loop.NoteShellCommand("echo two", "two", nil)
-	loop.appendUserMessage("and now")
+	loop.appendUserMessage(context.Background(), "and now")
 	both := loop.Session.Messages[1].Content[0].Text
 	if !strings.Contains(both, "echo two") || !strings.HasSuffix(both, "\n\nand now") || len(loop.Session.Messages[1].Content) != 1 {
 		t.Errorf("notes and text %q", both)

@@ -126,6 +126,8 @@ The keys:
 - **Ctrl+R** records a spoken message, and replies can be spoken back.
 - **Esc** stops the turn, or stops the speech.
 - A path to an image in your message attaches the image.
+- A path to a video (mp4, m4v, mov, webm, mkv or avi, up to 10 minutes) attaches the video, without its sound. This needs
+  `ffmpeg` installed, and a model and server that take video, such as Qwen4 on [goin](https://github.com/alixanderthegreat/goin).
 
 The commands:
 

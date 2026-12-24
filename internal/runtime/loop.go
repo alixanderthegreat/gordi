@@ -137,7 +137,7 @@ func (loop *ConversationLoop) allTools() []api.Tool {
 }
 
 // dispatchTool runs one call and returns its tool_result block; the caller sets ToolUseID. Only a
-// command stops when ctx ends; the other tools are short, and finish.
+// command, or a video being cut, stops when ctx ends; the other tools are short, and finish.
 func (loop *ConversationLoop) dispatchTool(ctx context.Context, name string, input map[string]any) api.ContentBlock {
 	if err := validateToolInput(name, input, loop.allTools()); err != nil {
 		return textResult(err.Error()+formatToolSchemaHint(name, loop.allTools()), true)
@@ -159,6 +159,9 @@ func (loop *ConversationLoop) dispatchTool(ctx context.Context, name string, inp
 		path, _ := input["path"].(string)
 		if tools.ImageMediaType(path) != "" {
 			return loop.readImage(path)
+		}
+		if tools.IsVideo(path) {
+			return loop.readVideo(ctx, path)
 		}
 		if out, err = tools.ExecuteReadFile(input); err == nil {
 			loop.markRead(path)

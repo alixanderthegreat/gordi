@@ -5,8 +5,8 @@ package api
 // ImageTokens is roughly what one image costs in prompt tokens.
 const ImageTokens = 1500
 
-// ContentBlock is one piece of a message: text, a tool call, a tool result, an image or
-// thinking.
+// ContentBlock is one piece of a message: text, a tool call, a tool result, an image, a
+// video or thinking.
 type ContentBlock struct {
 	Type string `json:"type"`
 	Text string `json:"text,omitempty"`
@@ -23,6 +23,9 @@ type ContentBlock struct {
 
 	// An image.
 	Source *ImageSource `json:"source,omitempty"`
+
+	// A video.
+	Video *VideoSource `json:"video,omitempty"`
 }
 
 // ImageSource carries an image's bytes, base64-encoded.
@@ -30,6 +33,41 @@ type ImageSource struct {
 	Type      string `json:"type"`
 	MediaType string `json:"media_type"`
 	Data      string `json:"data"`
+}
+
+// VideoSource is a video as its frames, base64-encoded, in order.
+type VideoSource struct {
+	MediaType string   `json:"media_type"` // each frame's
+	Frames    []string `json:"frames"`
+	FPS       float64  `json:"fps"`    // how many of them there are to a second
+	Tokens    int      `json:"tokens"` // about what it costs in the prompt
+}
+
+// noVideoNote stands in for a video sent to Anthropic's API, which takes none.
+const noVideoNote = "[A video was here, but this model can't see video, so it wasn't sent]"
+
+// withoutVideos is msgs with noVideoNote in place of each video.
+func withoutVideos(msgs []Message) []Message {
+	var blocks func([]ContentBlock) []ContentBlock
+	blocks = func(in []ContentBlock) []ContentBlock {
+		if in == nil {
+			return nil
+		}
+		out := make([]ContentBlock, len(in))
+		for i, b := range in {
+			if b.Type == "video" {
+				b = ContentBlock{Type: "text", Text: noVideoNote}
+			}
+			b.Content = blocks(b.Content)
+			out[i] = b
+		}
+		return out
+	}
+	out := make([]Message, len(msgs))
+	for i, m := range msgs {
+		out[i] = Message{Role: m.Role, Content: blocks(m.Content)}
+	}
+	return out
 }
 
 // Message is one turn of the conversation.

@@ -25,7 +25,7 @@ const maxReadLines = 2000
 func ReadFileTool() api.Tool {
 	return api.Tool{
 		Name: "read_file",
-		Description: "Read a file and return its contents. On an image (png, jpeg, gif or webp) it returns the image itself, for you to look at. " +
+		Description: "Read a file and return its contents. On an image (png, jpeg, gif or webp) it returns the image itself, for you to look at, and on a video (mp4, mov, webm, mkv) its frames. " +
 			"One read returns at most " + formatBytes(maxReadBytes) + "; a bigger file comes back as its first part, " +
 			"with the line to read on from (offset and limit), so grep for what you need in a large file first.",
 		InputSchema: api.InputSchema{
@@ -40,7 +40,7 @@ func ReadFileTool() api.Tool {
 	}
 }
 
-// ExecuteReadFile runs the read_file tool. Images never reach it: the runtime handles them.
+// ExecuteReadFile runs the read_file tool. Images and videos never reach it: the runtime handles them.
 func ExecuteReadFile(input map[string]any) (string, error) {
 	path, _ := input["path"].(string)
 	if path == "" {

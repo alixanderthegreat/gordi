@@ -44,48 +44,8 @@ func countImageParts(msgs []oaiMessage) int {
 	return n
 }
 
-// olderImageNote stands in for an image sent with an earlier message.
-const olderImageNote = "[an image sent earlier in this conversation; it isn't sent again]"
-
-// onlyTheNewestImages is msgs with the images in every message but the last replaced by
-// olderImageNote. goinfer keeps the newest message that has an image, however old, and a request
-// with one resumes no later than the text before it: sent whole, one image would have every later
-// request read again all that came after it.
-func onlyTheNewestImages(msgs []oaiMessage) []oaiMessage {
-	if len(msgs) < 2 {
-		return msgs
-	}
-	return append(withoutImagesAs(msgs[:len(msgs)-1], olderImageNote), msgs[len(msgs)-1])
-}
-
-// withoutImages is msgs with each image_url part replaced by noImageNote, and each message left
-// with only text as plain content again.
-func withoutImages(msgs []oaiMessage) []oaiMessage { return withoutImagesAs(msgs, noImageNote) }
-
-// withoutImagesAs is withoutImages with note in place of each image.
-func withoutImagesAs(msgs []oaiMessage, note string) []oaiMessage {
-	out := make([]oaiMessage, len(msgs))
-	for i, m := range msgs {
-		out[i] = m
-		if countImageParts(msgs[i:i+1]) == 0 {
-			continue
-		}
-		var text string
-		for _, p := range m.Parts {
-			s := p.Text
-			if p.Type == "image_url" {
-				s = note
-			}
-			if s == "" {
-				continue
-			}
-			if text != "" {
-				text += "\n"
-			}
-			text += s
-		}
-		out[i].Parts = nil
-		out[i].Content = strPtr(text)
-	}
-	return out
+// withoutImages is msgs with noImageNote in place of each image and video: a server that can't see
+// the one can't see the other.
+func withoutImages(msgs []oaiMessage) []oaiMessage {
+	return noteMedia(msgs, func(oaiPart) string { return noImageNote })
 }

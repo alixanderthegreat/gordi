@@ -170,6 +170,8 @@ func recordPrompt(req api.CreateMessageRequest) []recordMessage {
 				results = append(results, recordMessage{Role: "tool", Content: strings.Join(text, "\n")})
 			case "image":
 				said = append(said, "[image]")
+			case "video":
+				said = append(said, "[video]")
 			}
 		}
 		if len(said) > 0 {

@@ -22,6 +22,7 @@ import (
 //	            bytes written, who stopped it, and whether it only waited
 //	gordi_start the build: the commit it was installed from (main.go)
 //	gordi_image one image given to the model: from your message or read_file, its size and type
+//	gordi_video one video given to the model, the same ways: its type, length, frames, size and tokens
 
 // minPrefillSample is the fewest fresh prompt tokens a request reads for its prefill speed to
 // count.

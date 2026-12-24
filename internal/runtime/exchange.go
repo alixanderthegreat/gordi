@@ -51,7 +51,7 @@ func (loop *ConversationLoop) systemPrompt() string {
 // appendUserMessage adds the user's message to the session, led by what changes per turn:
 // the project context, the recall card when it's on (recall.go), the background jobs that ended, and
 // the notes from ! commands.
-func (loop *ConversationLoop) appendUserMessage(userText string) {
+func (loop *ConversationLoop) appendUserMessage(ctx context.Context, userText string) []TurnEvent {
 	text := userText
 	if notes := loop.takeShellNotes(); notes != "" {
 		if text == "" {
@@ -74,10 +74,13 @@ func (loop *ConversationLoop) appendUserMessage(userText string) {
 	}
 	text = withContext(injected, text)
 	content := []api.ContentBlock{{Type: "text", Text: text}}
-	// Images come from the user's own words only, then from the ! commands' output.
+	// Images and videos come from the user's own words only, then images from the ! commands' output.
 	content = append(content, loop.attachImages(userText)...)
+	videos, said := loop.attachVideos(ctx, userText)
+	content = append(content, videos...)
 	content = append(content, loop.takeShellImages()...)
 	loop.appendToUserTurn(content) // after a free write, the same turn (write.go)
+	return said
 }
 
 // SendMessageStreaming runs one exchange: the user's message, then model responses and tool
@@ -89,7 +92,9 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 	loop.startTurnStats(userText)
 	loop.prepareRecall(ctx, userText)
 	before := len(loop.Session.Messages)
-	loop.appendUserMessage(userText)
+	for _, ev := range loop.appendUserMessage(ctx, userText) {
+		events <- ev
+	}
 	loop.markTurnStart(before)
 	loop.checkpoint(events)
 	loop.emitCard()

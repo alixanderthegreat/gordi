@@ -168,11 +168,10 @@ func TestAnImageTurnKeepsItsTools(t *testing.T) {
 	}
 }
 
-// TestAnOlderImageGoesAsANote: an image goes with its own request only. goinfer resumes a request
-// that has one no later than the text before it, so an image sent again with every later request
-// would have each read again all that came after it.
-func TestAnOlderImageGoesAsANote(t *testing.T) {
-	req := api.CreateMessageRequest{Tools: []api.Tool{aTool}, Messages: []api.Message{
+// TestAnOlderImageStays: a server that caches prompts reads an image once, so it goes with every
+// request, and a second question about it can be answered.
+func TestAnOlderImageStays(t *testing.T) {
+	req := api.CreateMessageRequest{Messages: []api.Message{
 		imageRequest.Messages[0],
 		{Role: "assistant", Content: []api.ContentBlock{{Type: "text", Text: "a red square"}}},
 		textRequest.Messages[0],
@@ -181,14 +180,7 @@ func TestAnOlderImageGoesAsANote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := countImageParts(r.Messages); n != 0 {
-		t.Errorf("images = %d, want the older one replaced", n)
-	}
-	b, _ := json.Marshal(r)
-	if !strings.Contains(string(b), olderImageNote) || !strings.Contains(string(b), "what's this?") {
-		t.Errorf("request = %s, want the older message's text and the note", b)
-	}
-	if len(r.Tools) != 1 {
-		t.Errorf("tools = %d, want the tool offered", len(r.Tools))
+	if n := countImageParts(r.Messages); n != 1 {
+		t.Errorf("images = %d, want the older one still sent", n)
 	}
 }
