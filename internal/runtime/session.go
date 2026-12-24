@@ -3,6 +3,7 @@ package runtime
 import (
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"sort"
@@ -49,15 +50,23 @@ type SessionMeta struct {
 	TotalTurns        int
 }
 
-// NewSession starts an empty session named after the current time.
+// NewSession starts an empty session with an ID of its own.
 func NewSession() *Session {
 	now := time.Now()
 	return &Session{
-		ID:        fmt.Sprintf("session-%d", now.UnixNano()),
+		ID:        sessionID(now),
 		Messages:  []api.Message{},
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
+}
+
+// sessionID names a session after when it began, to the millisecond, in nanoseconds; the digits below that are
+// random. The time alone isn't enough: Windows' clock moves in steps, so two gordis started together read the
+// same one, and the second's file replaced the first's.
+func sessionID(now time.Time) string {
+	const ms = int64(time.Millisecond)
+	return fmt.Sprintf("session-%d", now.UnixNano()/ms*ms+rand.Int64N(ms))
 }
 
 // writeFile writes data to f; tests swap it to make a write fail.
