@@ -42,6 +42,20 @@ or from a checkout, `go install ./cmd/gordi`.
 
 `gordi doctor` checks the setup: config, endpoint, voice, tools.
 
+### Windows
+
+Gordi runs on Windows itself; it has been tried on Windows 11, in Windows Terminal. Install it as above; `go install` puts `gordi.exe` in
+`%USERPROFILE%\go\bin`. Where this page says `~`, read `C:\Users\you`: the config is
+`C:\Users\you\.config\gordi\config.json`.
+
+- **Commands run in PowerShell**: version 7 when it is installed, else the 5.1 that Windows has. The model is told which.
+  [Permission rules](#permissions) for them are still written for the `bash` tool, and match in upper or lower case.
+- **Script files** (`.ps1`) are refused by Windows until you allow them, and Gordi keeps to that. A tool that comes as one,
+  such as `npm`, may need its `.cmd` name: `npm.cmd`.
+- **For Linux commands**, run the Linux Gordi inside WSL.
+- **Not there yet**: pasting a picture with Ctrl+V, screenshots, voice, and `web_fetch` through Edge. A picture named by its
+  path is attached, and `web_fetch` gets pages over plain HTTP.
+
 ## Configure
 
 Gordi reads `~/.config/gordi/config.json`. For a local OpenAI-compatible server:
@@ -167,8 +181,8 @@ otherwise:
 | `bypass` | nothing asks, unless a rule says to |
 | `plan` | nothing runs; Gordi says what it would do |
 
-On Windows, commands run in PowerShell: version 7 when it is installed, else the 5.1 that Windows has. Rules for them are
-still written for the `bash` tool. For Linux commands, run the Linux Gordi inside WSL.
+With a command, Gordi shows why the model runs it, in the model's own words, when it gives a reason. The box that asks has
+the whole command first and the reason under it: the command is what you allow.
 
 Rules in `~/.config/gordi/settings.json` and a project's `.gordi/settings.json` allow, deny or
 ask by tool, and by text the call's input contains. The user's file is read first, so a project
