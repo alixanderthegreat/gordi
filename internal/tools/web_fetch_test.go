@@ -215,6 +215,15 @@ func TestFindBrowser(t *testing.T) {
 	if _, ok := findBrowser(getenv, look(nil)); ok {
 		t.Error("found a browser on an empty PATH")
 	}
+	// On Windows, by their folders: Chrome where there is one, else Edge.
+	env["ProgramFiles"], env["ProgramFiles(x86)"] = `C:\Program Files`, `C:\Program Files (x86)`
+	edge, chrome := `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`, `C:\Program Files\Google\Chrome\Application\chrome.exe`
+	if p, ok := findBrowser(getenv, look(map[string]bool{edge: true})); !ok || p != "/bin/"+edge {
+		t.Errorf("Edge: %q %v", p, ok)
+	}
+	if p, ok := findBrowser(getenv, look(map[string]bool{edge: true, chrome: true})); !ok || p != "/bin/"+chrome {
+		t.Errorf("Chrome and Edge: %q %v", p, ok)
+	}
 	env["GORDI_BROWSER"] = "/opt/chrome"
 	looked = nil
 	if p, ok := findBrowser(getenv, look(map[string]bool{"chromium": true})); !ok || p != "/opt/chrome" || len(looked) != 0 {
@@ -312,6 +321,10 @@ fetch(%q).then(r => r.text()).then(t => { document.getElementById('leak').textCo
 		}
 	}))
 	defer page.Close()
+	temp := t.TempDir()
+	for _, name := range []string{"TMPDIR", "TEMP", "TMP"} {
+		t.Setenv(name, temp)
+	}
 	raw := strings.Replace(page.URL, "127.0.0.1", "localhost", 1) + "/"
 	ctx, cancel := context.WithTimeout(context.Background(), renderTimeout)
 	defer cancel()
@@ -334,6 +347,9 @@ fetch(%q).then(r => r.text()).then(t => { document.getElementById('leak').textCo
 	start := time.Now()
 	if _, err := browserRender(ctx, raw, "#nope"); !errors.Is(err, errSelector) {
 		t.Errorf("a missing selector: %v", err)
+	}
+	if left, err := os.ReadDir(temp); err != nil || len(left) != 0 {
+		t.Errorf("left behind: %v, %v", left, err)
 	}
 	t.Logf("second render %.1fs", time.Since(start).Seconds())
 }

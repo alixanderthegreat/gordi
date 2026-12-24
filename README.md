@@ -54,7 +54,8 @@ Gordi runs on Windows itself; it has been tried on Windows 11, in Windows Termin
   such as `npm`, may need its `.cmd` name: `npm.cmd`.
 - **For Linux commands**, run the Linux Gordi inside WSL.
 - **Alt+V pastes a picture** you copied. Windows Terminal keeps Ctrl+V for itself, and pastes only text with it.
-- **Not there yet**: voice, and `web_fetch` through Edge; it gets pages over plain HTTP.
+- **`web_fetch` renders pages in Edge**, or in Chrome when it is installed.
+- **Not there yet**: voice.
 
 ## Configure
 
@@ -213,7 +214,7 @@ you're logged in to with `tea`:
 - **web_search**: DuckDuckGo, with no key; Brave's search API instead when `BRAVE_API_KEY` is
   set. `web_fetch` fetches the pages the model asks for.
 - **web_fetch** renders a page in a headless Chromium when one is on `PATH` (`chromium`,
-  `chromium-browser`, `google-chrome`), or the one `GORDI_BROWSER` names; `GORDI_BROWSER=off` keeps
+  `chromium-browser`, `google-chrome`), or on Windows in Chrome or Edge, or in the one `GORDI_BROWSER` names; `GORDI_BROWSER=off` keeps
   it to plain HTTP. The page's scripts run, so each fetch gets a throwaway profile (no cookies, no
   logins), downloads are refused, the browser is killed after 30 s at most, and the page's own
   requests may not reach loopback or private addresses unless the URL you fetched is on that host.
