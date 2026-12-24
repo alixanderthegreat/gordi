@@ -41,7 +41,7 @@ const maxWindowNames = 20
 // line saying what it is.
 func Screenshot(window string) (path, about string, err error) {
 	if !screen.Present() {
-		return "", "", errors.New("there is no X11 screen here to take")
+		return "", "", errors.New("there is no screen here that Gordi can take: it needs Windows, or an X11 desktop")
 	}
 	d, err := screen.Open()
 	if err != nil {

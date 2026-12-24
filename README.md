@@ -53,8 +53,8 @@ Gordi runs on Windows itself; it has been tried on Windows 11, in Windows Termin
 - **Script files** (`.ps1`) are refused by Windows until you allow them, and Gordi keeps to that. A tool that comes as one,
   such as `npm`, may need its `.cmd` name: `npm.cmd`.
 - **For Linux commands**, run the Linux Gordi inside WSL.
-- **Not there yet**: pasting a picture with Ctrl+V, screenshots, voice, and `web_fetch` through Edge. A picture named by its
-  path is attached, and `web_fetch` gets pages over plain HTTP.
+- **Alt+V pastes a picture** you copied. Windows Terminal keeps Ctrl+V for itself, and pastes only text with it.
+- **Not there yet**: voice, and `web_fetch` through Edge; it gets pages over plain HTTP.
 
 ## Configure
 
@@ -137,7 +137,7 @@ The keys:
   written, without the line breaks and indents that only fit it to the window. Hold the mouse past the edge to scroll. Two
   clicks take a word (a path or a URL is one), three the whole line. Over SSH the copy goes to your terminal's clipboard,
   if the terminal allows it (OSC 52). **Shift+drag** is still the terminal's own selection.
-- **Ctrl+V** pastes text, or a picture you copied (Linux, with `xclip` or `wl-paste`). A long paste shows as one line and is
+- **Ctrl+V** or **Alt+V** pastes text, or a picture you copied (on Windows; on Linux with `xclip` or `wl-paste`). A long paste shows as one line and is
   sent whole.
 - **Ctrl+P** opens or closes the drawer above the input.
 - **Shift+Tab** cycles the permission mode.
@@ -147,7 +147,7 @@ The keys:
 - **Esc** stops the turn, or stops the speech.
 - A path to an image in your message attaches the image.
 - "Look at my screen": the model can take a screenshot, of everything or of one window, even one behind others. It asks
-  you first. This needs an X11 desktop (not Wayland), and a model that reads images.
+  you first. This needs Windows or an X11 desktop (not Wayland), and a model that reads images.
 - A path to a video (mp4, m4v, mov, webm, mkv or avi, up to 10 minutes) attaches the video, and what is said in it if you
   have set `stt_model`. This needs `ffmpeg` installed, and a model and server that take video, such as Qwen4 on
   [goin](https://github.com/alixanderthegreat/goin).

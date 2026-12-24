@@ -211,7 +211,7 @@ var helpKeys = []helpSection{
 		{"Ctrl+Y", "copy the last answer's code (or the whole answer), unwrapped"},
 		{"Drag", "select, and copy on letting go; two clicks take a word, three a line"},
 		{"Shift+drag", "the terminal's way; Shift+right-click copies"},
-		{"Ctrl+V", "paste text, or a picture"},
+		{"Ctrl+V, Alt+V", "paste text, or a picture (Alt+V in Windows Terminal)"},
 		{"Ctrl+C", "exit"},
 	}},
 }
