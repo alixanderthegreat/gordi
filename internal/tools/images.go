@@ -77,11 +77,15 @@ func pathsIn(text string, wanted func(path string) bool) []string {
 				word = filepath.Join(home, word[2:])
 			}
 		}
-		if !wanted(word) || seen[word] {
+		if !wanted(word) {
+			continue
+		}
+		full, err := filepath.Abs(word) // a.png and ./a.png are one
+		if err != nil || seen[full] {
 			continue
 		}
 		if info, err := os.Stat(word); err == nil && info.Mode().IsRegular() {
-			seen[word] = true
+			seen[full] = true
 			paths = append(paths, word)
 		}
 	}

@@ -53,6 +53,15 @@ func TestVideoPathsIn(t *testing.T) {
 	}
 }
 
+// TestAPathWrittenTwoWaysIsOne: or the clip would go, and cost, twice.
+func TestAPathWrittenTwoWaysIsOne(t *testing.T) {
+	t.Chdir(t.TempDir())
+	os.WriteFile("a.mp4", nil, 0o644)
+	if got := VideoPathsIn("look at a.mp4 (./a.mp4)"); !reflect.DeepEqual(got, []string{"a.mp4"}) {
+		t.Errorf("got %q", got)
+	}
+}
+
 // TestLoadVideoWithoutFFmpeg: the reason names what to install.
 func TestLoadVideoWithoutFFmpeg(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.mp4")
