@@ -12,6 +12,8 @@ catch that in code, before it reaches you:
 
 - **A repeated call stops the turn.** The same call made again within the last three, with the
   same answer, is marked. A few in a row end the turn instead of letting it go round.
+- **A refused call sent again stops the turn too.** When your rules refuse a call, the model is told
+  not to retry it. If it does all the same, a few in a row end the turn.
 - **Rewriting a file with the content it already holds is caught.** The model is told plainly,
   and it counts as a repeat.
 - **A reply that ends on "next, I'll…"** after real work gets one nudge to do the step or report.

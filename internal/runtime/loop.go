@@ -46,6 +46,7 @@ type ConversationLoop struct {
 	Gitea        *live.Gitea       // the search's live side: Gitea's issues and PRs, as tea's default login; nil: none
 
 	repeats      repeatGuard      // the same call giving the same result again (repeat.go)
+	refusals     repeatGuard      // the same call refused again, counted apart from the calls that ran
 	shellNotes   []string         // ! commands since the last message (shell_notes.go)
 	shellImages  []string         // images those commands printed (images.go)
 	interjected  interjections    // what you typed while a turn ran (interject.go)

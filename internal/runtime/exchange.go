@@ -96,7 +96,7 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 
 	var totalIn, totalOut, totalCached, calls, lastIn, lastCached int
 	streak := 0 // invalid tool inputs in a row, across the whole exchange
-	loop.repeats = repeatGuard{}
+	loop.repeats, loop.refusals = repeatGuard{}, repeatGuard{}
 	toolRounds, nudged, nudgedSilent := 0, false, false
 
 	for first := true; ; first = false {
@@ -302,7 +302,19 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 			case gateCancelled:
 				return cancelAt(i)
 			case gateSkip:
+				again := 0
+				if g.fenced != "" {
+					if again = loop.refusals.observe(tb.name, tb.input, g.result); again > 0 {
+						g.result = markRepeat(g.result, refusedAgainNote)
+					}
+				}
 				results = append(results, g.result)
+				if again >= maxRepeatedCalls {
+					loop.appendToolResults(results, unrunFrom(i+1), toolStoppedNote)
+					events <- TurnEvent{Type: TurnEventError, Err: fmt.Errorf(
+						"the model made refused calls again %d times in a row (the last: %s); stopped it", again, g.fenced)}
+					return "", 0, 0, 0, nil
+				}
 				continue
 			case gateStop:
 				results = append(results, g.result)
@@ -330,7 +342,7 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 		result.ToolUseID = tb.id
 		repeats := loop.repeats.observe(tb.name, tb.input, result)
 		if repeats > 0 {
-			result = markRepeat(result)
+			result = markRepeat(result, repeatNote)
 		}
 		results = append(results, result)
 
