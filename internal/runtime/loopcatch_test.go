@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
 )
@@ -81,6 +82,7 @@ func TestCollapseDigits(t *testing.T) {
 type loopingClient struct {
 	requests  []api.CreateMessageRequest
 	cancelled atomic.Bool
+	ended     chan struct{} // closed once the looping stream has ended, cancelled or not
 }
 
 func (c *loopingClient) StreamResponse(ctx context.Context, req api.CreateMessageRequest) (<-chan api.StreamEvent, error) {
@@ -89,6 +91,9 @@ func (c *loopingClient) StreamResponse(ctx context.Context, req api.CreateMessag
 	ch := make(chan api.StreamEvent)
 	go func() {
 		defer close(ch)
+		if first {
+			defer close(c.ended)
+		}
 		send := func(ev api.StreamEvent) bool {
 			select {
 			case ch <- ev:
@@ -125,7 +130,7 @@ func (c *loopingClient) StreamResponse(ctx context.Context, req api.CreateMessag
 // written down whole for the loop-miner, kept out of the history, and the model is told why.
 func TestLoopIsStoppedAndRecorded(t *testing.T) {
 	loopDir := filepath.Join(t.TempDir(), "loops")
-	client := &loopingClient{}
+	client := &loopingClient{ended: make(chan struct{})}
 	loop := NewConversationLoop(&Config{Model: "m-27b", MaxTokens: 8096, ContextWindow: 40960, LoopDir: loopDir}, client)
 	loop.CtxAssembler = nil
 	events := make(chan TurnEvent, 64)
@@ -143,6 +148,12 @@ func TestLoopIsStoppedAndRecorded(t *testing.T) {
 		}
 	}
 
+	// The stream notices it was cancelled in its own time, which can be after the turn is over.
+	select {
+	case <-client.ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the looping stream never ended")
+	}
 	if !client.cancelled.Load() {
 		t.Error("the looping stream ran to its end: want it cancelled once caught")
 	}
