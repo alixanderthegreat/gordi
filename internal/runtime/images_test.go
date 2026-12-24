@@ -15,7 +15,7 @@ func TestMessageAttachesTheImageInIt(t *testing.T) {
 	os.WriteFile(path, []byte("\x89PNG fake"), 0o644)
 	client := &scriptedClient{}
 	loop := newScriptedLoop(client, nil)
-	loop.appendUserMessage("what's in " + path + "?")
+	loop.appendUserMessage(context.Background(), "what's in "+path+"?")
 	msg := loop.Session.Messages[len(loop.Session.Messages)-1]
 	if len(msg.Content) != 2 || msg.Content[1].Type != "image" || msg.Content[1].Source.MediaType != "image/png" {
 		t.Fatalf("the message: %+v", msg.Content)
@@ -70,12 +70,12 @@ func TestShellScreenshotGoesWithItsOutput(t *testing.T) {
 	loop := newScriptedLoop(&scriptedClient{}, nil)
 
 	loop.NoteShellCommand("ls "+dir, shot+"\n"+other+"\n", nil)
-	loop.appendUserMessage("")
+	loop.appendUserMessage(context.Background(), "")
 	if n := countImages(loop.Session.Messages); n != 0 {
 		t.Fatalf("an ls of images attached %d", n)
 	}
 	loop.NoteShellCommand("sleep 10 && screenshot", shot+"\n", nil)
-	loop.appendUserMessage("")
+	loop.appendUserMessage(context.Background(), "")
 	msg := loop.Session.Messages[len(loop.Session.Messages)-1]
 	if len(msg.Content) != 2 || msg.Content[1].Type != "image" {
 		t.Fatalf("the screenshot's note: %+v", msg.Content)

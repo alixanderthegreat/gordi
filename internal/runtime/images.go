@@ -73,15 +73,17 @@ func (loop *ConversationLoop) emitImage(source, path string, size int) {
 }
 
 // countImages is how many images a request carries, wherever they are in it.
-func countImages(messages []api.Message) int {
+func countImages(messages []api.Message) int { return countBlocks(messages, "image") }
+
+func countBlocks(messages []api.Message, kind string) int {
 	n := 0
 	for _, m := range messages {
 		for _, b := range m.Content {
-			if b.Type == "image" {
+			if b.Type == kind {
 				n++
 			}
 			for _, inner := range b.Content {
-				if inner.Type == "image" {
+				if inner.Type == kind {
 					n++
 				}
 			}

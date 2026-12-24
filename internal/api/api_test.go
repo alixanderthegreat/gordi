@@ -151,3 +151,16 @@ func TestCacheReadOnlyNotInAnthropicBody(t *testing.T) {
 		t.Errorf("body %s, %v", b, err)
 	}
 }
+
+// TestAnthropicGetsNoVideo: its API has no such block, so a note goes instead, and the conversation keeps the video.
+func TestAnthropicGetsNoVideo(t *testing.T) {
+	v := ContentBlock{Type: "video", Video: &VideoSource{Frames: []string{"QQ"}}}
+	msgs := []Message{{Role: "user", Content: []ContentBlock{v, {Type: "tool_result", ToolUseID: "c", Content: []ContentBlock{v}}}}}
+	b, _ := json.Marshal(withoutVideos(msgs))
+	if strings.Contains(string(b), "QQ") || strings.Count(string(b), noVideoNote) != 2 || !strings.Contains(string(b), `"tool_use_id":"c"`) {
+		t.Errorf("sent %s", b)
+	}
+	if msgs[0].Content[0].Type != "video" || msgs[0].Content[1].Content[0].Type != "video" {
+		t.Error("the conversation itself was changed")
+	}
+}

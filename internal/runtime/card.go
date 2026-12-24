@@ -60,7 +60,7 @@ func (loop *ConversationLoop) cardView() cardView {
 		{"memory index", len(v.sections.Memory) / charsPerToken, plural(v.sections.MemoryLines, "memory")},
 		{"tool schemas", v.toolsTokens, plural(len(loop.allTools()), "tool")},
 		{"compaction summary", len(summary) / charsPerToken, plural(loop.Session.CompactionCount, "compaction") + " this session"},
-		{"history", EstimateTokens(loop.Session.Messages), plural(v.historyMsgs, "message") + imagesDetail(v.images)},
+		{"history", EstimateTokens(loop.Session.Messages), plural(v.historyMsgs, "message") + mediaDetail(v.images, "image") + mediaDetail(countBlocks(loop.Session.Messages, "video"), "video")},
 		loop.recallPart(),
 	}
 	return v
@@ -83,11 +83,11 @@ func filesDetail(files []string) string {
 	return ": " + strings.Join(files, ", ")
 }
 
-func imagesDetail(n int) string {
+func mediaDetail(n int, what string) string {
 	if n == 0 {
 		return ""
 	}
-	return ", " + plural(n, "image")
+	return ", " + plural(n, what)
 }
 
 // emitCard sends this turn's gordi_card, and notes whether the system prompt changed since the
