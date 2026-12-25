@@ -87,6 +87,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Wrote a starter config to %s\n", cfgPath)
 		fmt.Fprintln(os.Stderr, "Fill in base_url, model and api_key (and context_window for a local model),")
 		fmt.Fprintln(os.Stderr, "or run gordi and use /login for Anthropic or OpenAI.")
+		if *prompt != "" { // it didn't run, and a script reads the exit code
+			os.Exit(1)
+		}
 		os.Exit(0)
 	case cfg.BaseURL != "":
 		fmt.Fprintf(os.Stderr, "Note: %v. base_url is set in %s: put the api_key there too.\n", credErr, cfgPath)
