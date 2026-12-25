@@ -108,6 +108,7 @@ prompt and reads one when it applies.
 ```sh
 gordi                              # the terminal UI
 gordi -prompt "fix the failing test in ./parser"   # one prompt, printed, then exit
+gordi -prompt "..." -atif run.json  # the same, and the run written down as an ATIF trajectory
 gordi -session <id>                # resume a session
 ```
 

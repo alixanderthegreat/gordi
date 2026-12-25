@@ -84,6 +84,7 @@ func (r *toolRound) unanswered() []string {
 // giveUp closes the round and tells the user why the turn ends.
 func (r *toolRound) giveUp(why error) callEnd {
 	r.close(toolStoppedNote)
+	r.loop.Trajectory.System("gave_up", why.Error())
 	r.events <- TurnEvent{Type: TurnEventError, Err: why}
 	return callGaveUp
 }

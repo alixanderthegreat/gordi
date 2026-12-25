@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alixanderthegreat/gordi/internal/api"
+	"github.com/alixanderthegreat/gordi/internal/atif"
 	gctx "github.com/alixanderthegreat/gordi/internal/context"
 	"github.com/alixanderthegreat/gordi/internal/journal"
 	"github.com/alixanderthegreat/gordi/internal/live"
@@ -39,6 +40,7 @@ type ConversationLoop struct {
 	Usage        *usage.Tracker
 	ReadFiles    map[string]bool   // absolute paths read with read_file this session
 	Telemetry    *telemetry.Sender // nil sends nothing
+	Trajectory   *atif.Recorder    // the run, step by step, in a file (-atif); nil keeps none
 	Recall       *recall.Recaller  // nil: no recall part on the cue card (GORDI_RECALL unset)
 	RecallLedger string            // where each lookup's hits are written down; "": nowhere
 	Searcher     *recall.Recaller  // the search box's; nil: no library to search
