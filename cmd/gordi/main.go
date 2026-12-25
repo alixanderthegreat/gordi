@@ -15,6 +15,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/alixanderthegreat/gordi/internal/atif"
 	"github.com/alixanderthegreat/gordi/internal/auth"
 	"github.com/alixanderthegreat/gordi/internal/config"
 	"github.com/alixanderthegreat/gordi/internal/mcp"
@@ -47,8 +48,13 @@ func main() {
 	sessionID := flag.String("session", "", "a session ID to load")
 	sessionDir := flag.String("session-dir", "", "where sessions live")
 	permMode := flag.String("permission-mode", "default", "permission mode: default, accept-edits, bypass or plan")
+	atifPath := flag.String("atif", "", "with -prompt, write the run to this file as an ATIF trajectory")
 	flag.Usage = usage
 	flag.Parse()
+	if *atifPath != "" && *prompt == "" {
+		fmt.Fprintln(os.Stderr, "Error: -atif needs -prompt.")
+		os.Exit(1)
+	}
 
 	if err := config.Validate(); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -120,6 +126,12 @@ func main() {
 	}
 
 	loop.EnableScreenshots()
+	if *atifPath != "" {
+		if loop.Trajectory, err = atif.New(*atifPath); err != nil {
+			fmt.Fprintf(os.Stderr, "Error: can't write the trajectory: %v\n", err)
+			os.Exit(1)
+		}
+	}
 	if *prompt != "" {
 		runPrompt(cfg, loop, *prompt)
 		return
@@ -197,7 +209,11 @@ func runPrompt(cfg *runtime.Config, loop *runtime.ConversationLoop, prompt strin
 		os.Exit(130)
 	}()
 
-	if err := loop.SendMessage(context.Background(), prompt); err != nil {
+	err := loop.SendMessage(context.Background(), prompt)
+	if terr := loop.Trajectory.Err(); terr != nil {
+		fmt.Fprintf(os.Stderr, "Warning: the trajectory isn't whole: %v\n", terr)
+	}
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		loop.Telemetry.Flush(telemetryFlushWait)
 		os.Exit(1)

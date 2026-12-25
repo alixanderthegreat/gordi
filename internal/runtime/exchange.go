@@ -94,6 +94,7 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 	for _, ev := range loop.appendUserMessage(ctx, userText) {
 		events <- ev
 	}
+	loop.recordUserMessage(before)
 	loop.markTurnStart(before)
 	loop.checkpoint(events)
 	loop.emitCard()
@@ -121,6 +122,7 @@ func (loop *ConversationLoop) SendMessageStreaming(ctx context.Context, userText
 			// A failed request reports no usage; the old count would keep compaction from
 			// firing on the very history that overflowed.
 			loop.Compaction.LastInputTokens = 0
+			loop.Trajectory.System("error", err.Error())
 			if ctx.Err() != nil {
 				loop.emitTurn("cancelled")
 			} else {
@@ -197,6 +199,7 @@ func (u *exchangeUsage) event(g ContextGauge) TurnEvent {
 
 // tellModel adds a message to the history in the user's place: Gordi's own word to the model.
 func (loop *ConversationLoop) tellModel(text string) {
+	loop.Trajectory.System("to_model", text)
 	loop.Session.Messages = append(loop.Session.Messages, api.Message{
 		Role:    "user",
 		Content: []api.ContentBlock{{Type: "text", Text: text}},
@@ -230,6 +233,7 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 	if err != nil {
 		return response{}, err
 	}
+	loop.recordReply(turn, start)
 	if turn.looped {
 		return loop.stoppedLoop(events, req, turn, start, invalidStreak)
 	}
@@ -249,7 +253,9 @@ func (loop *ConversationLoop) runOneTurnStreaming(ctx context.Context, events ch
 			if len(turn.text) > 0 {
 				first = strings.TrimSpace(turn.text[0].Text)
 			}
-			events <- TurnEvent{Type: TurnEventError, Err: fmt.Errorf("the model's call failed %d times in a row (%s)", *invalidStreak, first)}
+			err := fmt.Errorf("the model's call failed %d times in a row (%s)", *invalidStreak, first)
+			loop.Trajectory.System("gave_up", err.Error())
+			events <- TurnEvent{Type: TurnEventError, Err: err}
 			return response{}, nil
 		}
 		loop.tellModel(hint)
@@ -368,6 +374,7 @@ func (loop *ConversationLoop) compact(ctx context.Context, events chan<- TurnEve
 		events <- TurnEvent{Type: TurnEventWarning, Text: fmt.Sprintf("couldn't compact the history, so it goes on in full: %v", err)}
 		return
 	}
+	loop.Trajectory.Compacted(summary, len(loop.Session.Messages), run.Requests, run.OutputTokens)
 	loop.Compaction.CompactionCount++
 	loop.stats.compactions++
 	if early {

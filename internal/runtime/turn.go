@@ -34,6 +34,7 @@ type turnStream struct {
 	firstOut     time.Time      // when the first content-block start or delta arrived
 	usage        api.UsageDelta // the message delta's usage, whole
 	looped       bool           // the reply went round in a loop and was stopped: nothing of it is kept
+	thinking     string         // the reasoning, for the trajectory: the history never holds it
 	reply        string         // when looped, the reply as streamed, reasoning included, up to the stop
 }
 
@@ -112,6 +113,7 @@ func (loop *ConversationLoop) streamTurn(ctx context.Context, events chan<- Turn
 		order     []*pendingCall
 		textBuf   strings.Builder
 		catcher   loopCatcher
+		thinking  strings.Builder
 	)
 	looped := func() (turnStream, error) {
 		return turnStream{inputTokens: out.inputTokens, cachedTokens: out.cachedTokens, firstOut: out.firstOut,
@@ -152,7 +154,8 @@ func (loop *ConversationLoop) streamTurn(ctx context.Context, events chan<- Turn
 					return looped()
 				}
 			case "thinking_delta":
-				// Shown live, never kept: the servers don't expect thinking back.
+				// Shown live, never in the history: the servers don't expect thinking back.
+				thinking.WriteString(ev.Delta.Text)
 				if err := sendEvent(ctx, events, TurnEvent{Type: TurnEventThinkingDelta, Text: ev.Delta.Text}); err != nil {
 					return out, err
 				}
@@ -192,6 +195,7 @@ func (loop *ConversationLoop) streamTurn(ctx context.Context, events chan<- Turn
 		}
 	}
 
+	out.thinking = thinking.String()
 	out.content = append(out.content, out.text...)
 	for _, c := range order {
 		call := toolCall{id: c.id, name: c.name, input: decodeArgs(c.args.String())}

@@ -26,6 +26,7 @@ func (loop *ConversationLoop) appendToolResults(results []api.ContentBlock, unru
 			IsError:   true,
 		})
 	}
+	loop.Trajectory.Results(results)
 	loop.Session.Messages = append(loop.Session.Messages, api.Message{
 		Role:    "user",
 		Content: results,

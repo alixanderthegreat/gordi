@@ -242,9 +242,12 @@ func (loop *ConversationLoop) stoppedLoop(events chan<- TurnEvent, req api.Creat
 
 	*invalidStreak++
 	if *invalidStreak > maxKronkRetries {
-		events <- TurnEvent{Type: TurnEventError, Err: fmt.Errorf("the model's reply failed %d times in a row (the last went round in a loop)", *invalidStreak)}
+		err := fmt.Errorf("the model's reply failed %d times in a row (the last went round in a loop)", *invalidStreak)
+		loop.Trajectory.System("gave_up", err.Error())
+		events <- TurnEvent{Type: TurnEventError, Err: err}
 		return response{}, nil
 	}
+	loop.Trajectory.System("to_model", loopHint)
 	loop.Session.Messages = append(loop.Session.Messages,
 		api.Message{Role: "assistant", Content: []api.ContentBlock{{Type: "text", Text: loopStoppedNote}}},
 		api.Message{Role: "user", Content: []api.ContentBlock{{Type: "text", Text: loopHint}}},
