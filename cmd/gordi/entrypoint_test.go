@@ -58,7 +58,7 @@ func TestEntryPoint(t *testing.T) {
 
 	_, stderr, code = run(t, bin, home, "--prompt", "hi")
 	cfg := filepath.Join(home, ".config", "gordi", "config.json")
-	if code != 0 || !strings.Contains(stderr, "Wrote a starter config to "+cfg) || !strings.Contains(stderr, "/login") {
+	if code != 1 || !strings.Contains(stderr, "Wrote a starter config to "+cfg) || !strings.Contains(stderr, "/login") {
 		t.Errorf("first run: %d\n%s", code, stderr)
 	}
 	if _, err := os.Stat(cfg); err != nil {
