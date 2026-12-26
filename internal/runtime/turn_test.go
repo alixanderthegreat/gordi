@@ -153,6 +153,7 @@ func TestPermissionGate(t *testing.T) {
 	}{
 		{PermDecisionAllowOnce, gateRun, "", false},
 		{PermDecisionDeny, gateSkip, refusalText(refusedUnattended, "bash", nil), true},
+		{PermDecisionDecline, gateSkip, refusalText(refusedByUser, "bash", nil), true},
 		{PermDecisionDenyAndStop, gateStop, refusalText(refusedByUser, "bash", nil) + " " + toolStoppedNote, true},
 	} {
 		loop.PermManager = permissions.NewManager(permissions.ModeDefault, nil)

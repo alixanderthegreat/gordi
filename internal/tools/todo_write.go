@@ -63,17 +63,26 @@ func ExecuteTodoWrite(input map[string]any) (string, error) {
 	}
 }
 
-func readTodos() (string, error) {
+// Todos is the working directory's todo list; empty when there is none.
+func Todos() ([]TodoItem, error) {
 	data, err := os.ReadFile(todoFile)
 	if errors.Is(err, os.ErrNotExist) {
-		return "[]", nil
+		return []TodoItem{}, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("todo_write: reading %s: %v", todoFile, err)
+		return nil, fmt.Errorf("todo_write: reading %s: %v", todoFile, err)
 	}
 	var items []TodoItem
 	if err := json.Unmarshal(data, &items); err != nil {
-		return "", fmt.Errorf("todo_write: %s is not a valid todo list: %v", todoFile, err)
+		return nil, fmt.Errorf("todo_write: %s is not a valid todo list: %v", todoFile, err)
+	}
+	return items, nil
+}
+
+func readTodos() (string, error) {
+	items, err := Todos()
+	if err != nil {
+		return "", err
 	}
 	out, err := json.MarshalIndent(items, "", "  ")
 	if err != nil {

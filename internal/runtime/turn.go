@@ -252,6 +252,10 @@ func (loop *ConversationLoop) permissionGate(ctx context.Context, events chan<- 
 			loop.emitTool(tb.name, 0, false, false, true, "you")
 			return gate{action: gateSkip, asked: true, fenced: fencedAction(tb.name, rule),
 				result: toolResult(tb.id, refusalText(refusedUnattended, tb.name, rule), true)}
+		case PermDecisionDecline:
+			loop.emitTool(tb.name, 0, false, false, true, "you")
+			return gate{action: gateSkip, asked: true, fenced: fencedAction(tb.name, rule),
+				result: toolResult(tb.id, refusalText(refusedByUser, tb.name, nil), true)}
 		case PermDecisionDenyAndStop:
 			loop.emitTool(tb.name, 0, false, false, true, "you_stop")
 			text := refusalText(refusedByUser, tb.name, nil) + " " + toolStoppedNote
