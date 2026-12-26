@@ -172,6 +172,19 @@ The commands:
 | `/init` | write `.gordi/settings.json` for this project |
 | `/exit`, `/quit` | leave Gordi |
 
+### In T3 Code, Zed and other programs
+
+`gordi acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com) over stdin and stdout, so a program that
+runs ACP agents can run Gordi: same model, same rules, same sessions. In T3 Code, open **Settings → Providers → Add
+provider → Show more → Local ACP command**, and enter the full path of `gordi` as the command and `acp` as its argument.
+
+- **Permissions are the program's.** Each call that needs a yes is asked there, and `permission_mode` in the config isn't used. Your
+  [permission rules](#permissions) hold as they do anywhere else.
+- **Sessions** are saved with the rest: `gordi -session <id>` opens one in the terminal.
+- **The program's own MCP servers** aren't connected, because every tool's description is in every prompt and a small model
+  pays for it. `gordi acp -client-mcp` connects the ones that run as a command.
+- **Not here:** background jobs, voice, and choosing another model.
+
 ## Permissions
 
 A call that changes something or leaves the machine asks first, unless the mode or a rule says

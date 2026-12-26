@@ -96,3 +96,44 @@ func TestEntryPoint(t *testing.T) {
 		t.Errorf("readable config with a key: %d\n%s", code, stderr)
 	}
 }
+
+// `gordi acp` talks to a program: stdout holds the protocol and nothing else, and a setup that can't work is an
+// error that program can show.
+func TestACPEntryPoint(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the binary")
+	}
+	testenv.Needs(t, "go")
+	bin := buildBinary(t)
+	home := t.TempDir()
+	talk := func() []string {
+		t.Helper()
+		cmd := exec.Command(bin, "acp")
+		cmd.Dir = home
+		cmd.Env = []string{"HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "PATH=" + os.Getenv("PATH"), "GORDI_TELEMETRY=off"}
+		cmd.Stdin = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}
+{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":"` + filepath.ToSlash(home) + `","mcpServers":[]}}
+`)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if len(lines) != 2 || !strings.Contains(lines[0], `"protocolVersion":1`) {
+			t.Fatalf("stdout:\n%s", out)
+		}
+		return lines
+	}
+	if got := talk()[1]; !strings.Contains(got, "gordi isn't set up yet") {
+		t.Errorf("with no config: %s", got)
+	}
+	os.MkdirAll(filepath.Join(home, ".config", "gordi"), 0o700)
+	os.WriteFile(filepath.Join(home, ".config", "gordi", "config.json"), []byte(`{"base_url":"http://127.0.0.1:9/v1","api_key":"k","model":"local/m"}`), 0o600)
+	if got := talk()[1]; !strings.Contains(got, `"sessionId":"session-`) || !strings.Contains(got, "local/m") {
+		t.Errorf("set up: %s", got)
+	}
+
+	if _, stderr, code := run(t, bin, home, "acp", "extra"); code != 2 || !strings.Contains(stderr, "usage: gordi acp") {
+		t.Errorf("an argument it doesn't know: %d %s", code, stderr)
+	}
+}

@@ -49,6 +49,8 @@ const (
 	PermDecisionDeny
 	// PermDecisionDenyAndStop refuses the call and ends the turn.
 	PermDecisionDenyAndStop
+	// PermDecisionDecline is the user's no to this call; the turn goes on without it.
+	PermDecisionDecline
 )
 
 // TurnEvent is one thing a turn reports as it runs. Which fields are set depends on Type.

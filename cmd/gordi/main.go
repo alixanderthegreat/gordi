@@ -39,6 +39,8 @@ func main() {
 		case "doctor":
 			runDoctor(os.Args[2:])
 			return
+		case "acp":
+			os.Exit(runACP(os.Args[2:]))
 		}
 	}
 
@@ -152,6 +154,7 @@ Subcommands:
   print-system-prompt                print the system prompt and exit
   doctor                             check the setup
   doctor suggestions                 check the suggestions
+  acp                                be the agent in another program (T3 Code, Zed), over stdin and stdout
 
 Flags:
 `)
