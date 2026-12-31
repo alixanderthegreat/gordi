@@ -31,6 +31,11 @@ type voiceState struct {
 	draftSpoken  bool   // the input box holds a transcript
 	turnSpoken   bool   // the message in flight was spoken
 	reply        string // the reply's text since its last tool call - what gets said
+
+	// The live conversation (live.go).
+	live      liveTalk
+	liveStart context.CancelFunc // non-nil while one is being opened
+	liveN     int                // counts them, so one that was given up can't come back
 }
 
 type (
@@ -68,6 +73,9 @@ func (m Model) toggleRecording() (tea.Model, tea.Cmd) {
 	}
 	if v.transcribing {
 		return m, nil
+	}
+	if v.live != nil || v.liveStart != nil {
+		return m.liveLine(statusStyle.Render("Live is on: just speak. /live off ends it.")), nil
 	}
 	if v.rec == nil {
 		v.speaker.Stop() // don't record our own voice
@@ -141,7 +149,7 @@ func (m Model) voiceTurnStarted() {
 // speakReplyCmd says the finished reply, if this turn calls for it.
 func (m Model) speakReplyCmd() tea.Cmd {
 	v := m.voice
-	speak := v.enabled && (v.mode == "on" || (v.mode == "auto" && v.turnSpoken))
+	speak := v.enabled && v.live == nil && (v.mode == "on" || (v.mode == "auto" && v.turnSpoken))
 	text := voice.Prose(v.reply)
 	v.turnSpoken, v.reply = false, ""
 	if !speak || text == "" {

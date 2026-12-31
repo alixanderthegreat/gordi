@@ -165,12 +165,24 @@ The commands:
 | `/status`, `/cost`, `/card` | what the session is using, and what its prompt holds |
 | `/brain` | what Gordi knows |
 | `/jobs`, `/jobs stop N` | list the background commands, or stop one |
+| `/live`, `/live headphones`, `/live off` | talk with a voice while Gordi works ([below](#talking-live)) |
 | `/screenshot`, `/screenshot NAME` | put a picture of the screen in your message, or of the window with that in its title or program name |
 | `/clear`, `/compact` | start over, or summarize the history now |
 | `/session list\|save\|load` | saved sessions (`/session-list` is short for `/session list`) |
 | `/mcp` | connect, add or remove MCP servers |
 | `/init` | write `.gordi/settings.json` for this project |
 | `/exit`, `/quit` | leave Gordi |
+
+### Talking live
+
+`/live` opens the microphone, and a model that hears and speaks at once talks with you. It is a voice in front of Gordi: it can
+give Gordi a task, ask how it goes and stop it, and it tells you what came of it. Gordi does the work, in the same session.
+
+- **Permission is given at the keyboard**, never by voice. In a mode that doesn't ask, what the voice understood may run at once.
+- **With speakers**, the voice hears nothing while it speaks, so that it doesn't hear itself; Esc cuts it short. With
+  `/live headphones` you can talk over it.
+- **It needs** a model that talks live at your endpoint's `/realtime`, such as MiniCPM-o 5.5 on
+  [goin](https://github.com/alixanderthegreat/goin); `voice_mode` set; and PipeWire or `alsa-utils`. It doesn't work on Windows yet.
 
 ### In T3 Code, Zed and other programs
 
@@ -244,7 +256,8 @@ you're logged in to with `tea`:
   the model with your next message.
 - **Telemetry**: off unless `telemetry_url` is set; then counts, durations and tool names go
   to its `/events`, never prompts or replies. `GORDI_TELEMETRY=off` turns it off regardless.
-- **Voice**: recordings and the text to speak go to the configured endpoint's audio API.
+- **Voice**: recordings and the text to speak go to the configured endpoint's audio API. With `/live` on, what the
+  microphone hears goes there all the time, and so do Gordi's answers; the screen says so while it is on.
 - **Recall**, the automatic lookup: off unless `"recall": true` is in `config.json`. `GORDI_RECALL=1` or `0` overrides it
   for one session. Each message you send then goes, as a search query, to a library service
   (`library_url` or `GORDI_LIBRARY_URL`, else `base_url`'s host with `/library`). Its hits, meaning

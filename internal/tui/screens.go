@@ -174,6 +174,7 @@ var helpCommands = []helpSection{
 		{"/init", "write .gordi/settings.json here"},
 		{"/theme dark|light|auto", "the colour theme"},
 		{"/voice [auto|on|off]", "spoken replies"},
+		{"/live [headphones|off]", "talk with a voice while Gordi works, if the model can"},
 		{"/mcp [add|remove|connect|disconnect]", "MCP servers"},
 	}},
 	{"Session", [][2]string{

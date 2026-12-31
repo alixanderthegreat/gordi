@@ -251,6 +251,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if next, cmd, ok := m.handleVoiceMsg(msg); ok {
 		return next, cmd
 	}
+	if next, cmd, ok := m.handleLiveMsg(msg); ok {
+		return next, cmd
+	}
 	switch msg.(type) {
 	case streamDeltaMsg, streamToolMsg, streamDoneMsg, streamErrMsg, streamNoteMsg, streamWarnMsg, streamCompactedMsg:
 		m.thinking = false // the thinking block ended; the next starts a new one
@@ -418,7 +421,7 @@ const hintLine = "Enter=chat  ?=search  +=tell  .=write  !=shell  /=command  Alt
 // without the spaces that only pad its rows (rowtrim.go), so the terminal's own selection copies the text
 // and not the padding.
 func (m Model) View() string {
-	return typeset.TrimRowEnds(typeset.DropBreaks(m.view()))
+	return typeset.TrimRowEnds(typeset.DropBreaks(m.withLiveMark(m.view())))
 }
 
 // view draws the current screen.
@@ -491,6 +494,9 @@ func (m Model) renderStatusBar() string {
 		mode = warnStyle.Render(m.modeLabel())
 	}
 	parts := []string{mode}
+	if s := m.liveStatus(); s != "" { // ahead of what the width may cut
+		parts = append(parts, s)
+	}
 	parts = append(parts, m.hudParts()...)
 	if s := m.jobsText(); s != "" {
 		parts = append(parts, s)
