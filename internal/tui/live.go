@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,6 +52,7 @@ type liveTalk interface {
 	News(text string)
 	Hush()
 	Speaking() bool
+	Terms() voice.LiveTerms
 	Close()
 }
 
@@ -64,6 +67,7 @@ type (
 		ev   voice.LiveEvent
 	}
 	liveEndedMsg struct{ talk liveTalk }
+	learnedMsg   struct{ n int } // the time to read is up
 )
 
 // waitForLive gives the next thing the voice does.
@@ -82,7 +86,7 @@ func isLiveCommand(text string) bool {
 	return len(fields) > 0 && fields[0] == "/live"
 }
 
-// handleLiveCommand is /live [headphones|off].
+// handleLiveCommand is /live [headphones|off|learn|forget].
 func (m Model) handleLiveCommand(parts []string) (tea.Model, tea.Cmd) {
 	v := m.voice
 	what := ""
@@ -91,25 +95,37 @@ func (m Model) handleLiveCommand(parts []string) (tea.Model, tea.Cmd) {
 	}
 	on := v.live != nil || v.liveStart != nil
 	switch {
-	case len(parts) > 2 || what != "" && what != "headphones" && what != "off":
-		return m.liveLine(errorStyle.Render("usage: /live [headphones|off]")), nil
+	case len(parts) > 2 || !slices.Contains([]string{"", "headphones", "off", "learn", "forget"}, what):
+		return m.liveLine(errorStyle.Render("usage: /live [headphones|off|learn|forget]")), nil
+	case what == "forget":
+		return m.forgetVoice(), nil
 	case what == "off" && !on:
 		return m.liveLine(statusStyle.Render("Live isn't on.")), nil
+	case on && what == "learn":
+		return m.liveLine(statusStyle.Render("Live is on: /live off first, then /live learn.")), nil
 	case on && what == "headphones":
 		return m.liveLine(statusStyle.Render("Live is on already: /live off ends it.")), nil
 	case on:
 		return m.endLive(), nil
 	case !v.enabled:
 		return m.liveLine(statusStyle.Render(voiceNotSetUp())), nil
-	case v.rec != nil:
-		return m.liveLine(errorStyle.Render("Live: Ctrl+R is recording. End that first.")), nil
+	case v.rec != nil || v.transcribing:
+		return m.liveLine(errorStyle.Render("Live: Ctrl+R is still at work. End that first.")), nil
+	}
+	if what == "learn" {
+		return m.learnVoice()
+	}
+	sample, err := voice.Sample()
+	if err != nil { // not without it: it would hear everybody
+		return m.liveLine(errorStyle.Render("Live: your voice can't be read: " + err.Error() + ". /live learn records it again, /live forget does without.")), nil
 	}
 	v.speaker.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), liveDial)
 	v.liveN++
 	v.liveStart = cancel
 	n, client := v.liveN, v.client
-	setup := voice.LiveSetup{Model: m.cfg.Model, Instructions: liveInstructions, Tools: liveTools, Headphones: what == "headphones"}
+	setup := voice.LiveSetup{Model: m.cfg.Model, Instructions: liveInstructions, Tools: liveTools, Headphones: what == "headphones",
+		Voice: m.cfg.LiveVoice, Sample: sample}
 	return m.liveLine(statusStyle.Render("Live: connecting…")), func() tea.Msg {
 		defer cancel()
 		talk, err := client.Live(ctx, setup)
@@ -118,6 +134,51 @@ func (m Model) handleLiveCommand(parts []string) (tea.Model, tea.Cmd) {
 		}
 		return liveStartedMsg{talk: talk, n: n}
 	}
+}
+
+// learnText is what to read for a sample: about ten seconds, with most of the sounds of English in it.
+const learnText = "The old boat left the harbour just before six, while thick fog was still hanging over the water. " +
+	"Joe checked the engine twice, poured himself a cup of coffee, and asked which of us had packed the maps."
+
+// learnVoice is /live learn: it records the user's voice, for a server that can keep to it.
+func (m Model) learnVoice() (tea.Model, tea.Cmd) {
+	v := m.voice
+	v.speaker.Stop()
+	rec, err := voice.StartRecording()
+	if err != nil {
+		return m.liveLine(errorStyle.Render("Live: " + err.Error())), nil
+	}
+	v.learns++
+	v.rec, v.learning = rec, v.learns
+	n := v.learns
+	m = m.liveLine(statusStyle.Render(fmt.Sprintf("Recording your voice, with nobody else talking. Read this aloud; it ends by itself after %.0f seconds:", voice.SampleLength.Seconds())))
+	return m.liveLine(learnText), tea.Tick(voice.SampleLength, func(time.Time) tea.Msg { return learnedMsg{n} })
+}
+
+// keepVoice keeps the recording at path as the user's voice.
+func (m Model) keepVoice(path string) Model {
+	defer os.Remove(path)
+	if err := voice.KeepSample(path); err != nil {
+		return m.liveLine(errorStyle.Render("Your voice wasn't kept: " + err.Error() + ". /live learn tries again."))
+	}
+	return m.liveLine(statusStyle.Render("Your voice is kept in a file on this machine, and goes only to the server of a live talk. /live now hears nobody else, if the server can do that. " +
+		"/live forget deletes it."))
+}
+
+// forgetVoice is /live forget.
+func (m Model) forgetVoice() Model {
+	had, err := voice.ForgetSample()
+	switch {
+	case err != nil:
+		return m.liveLine(errorStyle.Render("Your voice wasn't deleted: " + err.Error()))
+	case !had:
+		return m.liveLine(statusStyle.Render("There is no recording of your voice."))
+	}
+	text := "The recording of your voice is deleted."
+	if v := m.voice; v.live != nil && v.live.Terms().OnlyYou {
+		text += " The server keeps to it until this talk ends."
+	}
+	return m.liveLine(statusStyle.Render(text))
 }
 
 // endLive ends the conversation, or its start.
@@ -155,6 +216,16 @@ func (m Model) handleLiveMsg(msg tea.Msg) (next tea.Model, cmd tea.Cmd, ok bool)
 		}
 		v.live = msg.talk
 		m = m.liveLine(statusStyle.Render("Live: just speak. Gordi does the work, and asks for permission here, on the screen. Esc cuts the voice short, /live off ends it."))
+		terms := msg.talk.Terms()
+		switch {
+		case terms.OnlyYou:
+			m = m.liveLine(statusStyle.Render("It hears only you, and you can talk over it."))
+		case terms.CanKnowYou:
+			m = m.liveLine(statusStyle.Render("It hears everybody in the room. /live learn teaches it your voice, and then it hears only you."))
+		}
+		if want := m.cfg.LiveVoice; want != "" && terms.Voice != want {
+			m = m.liveLine(warnStyle.Render("There is no voice " + want + " here (live_voice). It has: " + strings.Join(terms.Voices, ", ")))
+		}
 		if m.modeLabel() != permissions.ModeDefault.String() {
 			m = m.liveLine(warnStyle.Render("The mode is " + m.modeLabel() + ": what the voice understood may run without asking you."))
 		}
@@ -175,6 +246,12 @@ func (m Model) handleLiveMsg(msg tea.Msg) (next tea.Model, cmd tea.Cmd, ok bool)
 			m = m.liveLine(assistantLabelStyle.Render("Voice") + ": " + strings.TrimSpace(ev.Said))
 		}
 		return m, tea.Batch(turn, waitForLive(msg.talk)), true
+	case learnedMsg:
+		if v.rec == nil || v.learning != msg.n {
+			return m, nil, true
+		}
+		next, cmd := m.toggleRecording()
+		return next, cmd, true
 	case liveEndedMsg:
 		if msg.talk != v.live {
 			return m, nil, true

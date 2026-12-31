@@ -9,6 +9,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +20,12 @@ import (
 
 // liveServer is the model's side of a conversation: serve speaks for it, once the WebSocket is there.
 func liveServer(t *testing.T, serve func(r *http.Request, s *socket)) *Client {
+	t.Helper()
+	return liveServerThat(t, "{}", serve)
+}
+
+// liveServerThat says of itself what it can do.
+func liveServerThat(t *testing.T, can string, serve func(r *http.Request, s *socket)) *Client {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, rw, err := http.NewResponseController(w).Hijack()
@@ -28,6 +37,7 @@ func liveServer(t *testing.T, serve func(r *http.Request, s *socket)) *Client {
 			wsAccept(r.Header.Get("Sec-WebSocket-Key")) + "\r\n\r\n"))
 		s := &socket{c: c, r: rw.Reader}
 		defer c.Close()
+		sendEvent(s, map[string]any{"type": "session.created", "session": json.RawMessage(can)})
 		serve(r, s)
 	}))
 	t.Cleanup(srv.Close)
@@ -101,7 +111,6 @@ func TestLive(t *testing.T) {
 	got := make(chan map[string]any, 8)
 	c := liveServer(t, func(r *http.Request, s *socket) {
 		asked = r
-		sendEvent(s, map[string]any{"type": "session.created"})
 		session = read(s)
 		sendEvent(s, map[string]any{"type": "session.updated"})
 		got <- read(s) // the microphone
@@ -118,7 +127,7 @@ func TestLive(t *testing.T) {
 		}
 	})
 	setup := LiveSetup{Model: "local/chat", Instructions: "be brief", Tools: []LiveTool{{Type: "function", Name: "give_task"}}}
-	s, err := c.dialLive(t.Context(), setup)
+	s, terms, err := c.dialLive(t.Context(), setup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +139,7 @@ func TestLive(t *testing.T) {
 		t.Errorf("session %v", session)
 	}
 	out, released := &heard{}, false
-	l := startLive(s, setup, noise{}, out, func() { released = true })
+	l := startLive(s, terms, false, noise{}, out, func() { released = true })
 	if x := <-got; x["type"] != "input_audio_buffer.append" || len(x["audio"].(string)) != base64.StdEncoding.EncodedLen(3200) {
 		t.Errorf("microphone: %v", x)
 	}
@@ -183,11 +192,11 @@ func TestLiveDoesNotHearItself(t *testing.T) {
 			quiet <- silent
 		})
 		setup := LiveSetup{Headphones: headphones}
-		s, err := c.dialLive(t.Context(), setup)
+		s, terms, err := c.dialLive(t.Context(), setup)
 		if err != nil {
 			t.Fatal(err)
 		}
-		l := startLive(s, setup, noise{}, io.Discard, func() {})
+		l := startLive(s, terms, headphones, noise{}, io.Discard, func() {})
 		if got := <-quiet; got == headphones {
 			t.Errorf("headphones %v: the microphone was silenced: %v", headphones, got)
 		}
@@ -211,12 +220,12 @@ func TestLiveHush(t *testing.T) {
 		for read(s) != nil {
 		}
 	})
-	s, err := c.dialLive(t.Context(), LiveSetup{})
+	s, terms, err := c.dialLive(t.Context(), LiveSetup{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := &heard{}
-	l := startLive(s, LiveSetup{}, noise{}, out, func() {})
+	l := startLive(s, terms, false, noise{}, out, func() {})
 	defer l.Close()
 	eventually(t, "it speaks", l.Speaking)
 	l.Hush()
@@ -249,12 +258,12 @@ func TestLiveEnds(t *testing.T) {
 			for read(s) != nil {
 			}
 		})
-		s, err := c.dialLive(t.Context(), LiveSetup{})
+		s, terms, err := c.dialLive(t.Context(), LiveSetup{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		released := make(chan bool, 1)
-		l := startLive(s, LiveSetup{}, x.mic, io.Discard, func() { released <- true })
+		l := startLive(s, terms, false, x.mic, io.Discard, func() { released <- true })
 		for range l.Events() {
 		}
 		if <-released; l.Err() == nil || !strings.Contains(l.Err().Error(), x.want) {
@@ -267,7 +276,7 @@ func TestLiveEnds(t *testing.T) {
 func TestLiveRefused(t *testing.T) {
 	for status, want := range map[int]string{404: ErrNotLive.Error(), 501: ErrNotLive.Error(), 429: "under way", 502: "502 no server"} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no server", status) }))
-		_, err := NewClient(srv.URL, "", "").dialLive(t.Context(), LiveSetup{})
+		_, _, err := NewClient(srv.URL, "", "").dialLive(t.Context(), LiveSetup{})
 		if err == nil || !strings.Contains(err.Error(), want) || errors.Is(err, ErrNotLive) != (want == ErrNotLive.Error()) {
 			t.Errorf("%d: %v", status, err)
 		}
@@ -279,14 +288,14 @@ func TestLiveRefused(t *testing.T) {
 		sendEvent(s, map[string]any{"type": "error", "error": map[string]any{"message": "tools: no"}})
 		read(s)
 	})
-	if _, err := c.dialLive(t.Context(), LiveSetup{}); err == nil || err.Error() != "tools: no" {
+	if _, _, err := c.dialLive(t.Context(), LiveSetup{}); err == nil || err.Error() != "tools: no" {
 		t.Errorf("refused tools: %v", err)
 	}
 	// One that says nothing is given up with the context.
 	c = liveServer(t, func(_ *http.Request, s *socket) { read(s); read(s) })
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if _, err := c.dialLive(ctx, LiveSetup{}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, _, err := c.dialLive(ctx, LiveSetup{}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("a silent server: %v", err)
 	}
 }
@@ -310,6 +319,7 @@ func TestSocketSizes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.close()
+	s.receive() // session.created
 	for _, n := range []int{5, 300, 70000} {
 		want := bytes.Repeat([]byte("x"), n)
 		s.send(wsText, want)
@@ -319,5 +329,153 @@ func TestSocketSizes(t *testing.T) {
 	}
 	if got, err := s.receive(); string(got) != "abc" {
 		t.Errorf("in parts: %q, %v", got, err)
+	}
+}
+
+// room is a microphone in a room with the speakers: it hears what they play, and whoever talks.
+type room struct {
+	mu      sync.Mutex
+	playing time.Time // when a sound last came out of the speakers
+	person  bool
+}
+
+func (r *room) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if loudness(p) > 0 {
+		r.playing = time.Now()
+	}
+	return len(p), nil
+}
+
+func (r *room) Read(p []byte) (int, error) {
+	time.Sleep(time.Duration(len(p)) * time.Second / (2 * liveMicRate))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	level := byte(20) // the room by itself
+	if time.Since(r.playing) < 100*time.Millisecond || r.person {
+		level = 0
+		for i := 1; i < len(p); i += 2 {
+			p[i-1], p[i] = 0, 8 // 2048
+		}
+	}
+	if level > 0 {
+		for i := 1; i < len(p); i += 2 {
+			p[i-1], p[i] = level, 0
+		}
+	}
+	return len(p), nil
+}
+
+// TestLiveOnlyYou: a server that keeps to one voice gets the sample, and hears the microphone while it speaks. When it takes
+// its own echo for the user the reply waits and goes on; when it is the user, it stops.
+func TestLiveOnlyYou(t *testing.T) {
+	for _, person := range []bool{false, true} {
+		t.Run(map[bool]string{false: "echo", true: "user"}[person], func(t *testing.T) {
+			t.Parallel()
+			around := &room{}
+			var update map[string]any
+			cancelled := make(chan bool, 1)
+			c := liveServerThat(t, `{"audio":{"input":{"speaker":null},"output":{"voice":"default","voices":["default","ada"]}}}`, func(_ *http.Request, s *socket) {
+				update = read(s)
+				sendEvent(s, map[string]any{"type": "session.updated", "session": json.RawMessage(`{"audio":{"input":{"speaker":{"set":true}},"output":{"voice":"ada"}}}`)})
+				sendEvent(s, map[string]any{"type": "response.created"})
+				sendEvent(s, map[string]any{"type": "response.output_audio.delta", "delta": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0, 9}, 24000*3))})
+				for range 8 {
+					read(s)
+				}
+				around.mu.Lock()
+				around.person = person
+				around.mu.Unlock()
+				sendEvent(s, map[string]any{"type": "input_audio_buffer.speech_started"})
+				cancelled <- next(s)["type"] == "response.cancel"
+			})
+			s, terms, err := c.dialLive(t.Context(), LiveSetup{Sample: []byte{1, 2}, Voice: "ada"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !terms.CanKnowYou || !terms.OnlyYou || terms.Voice != "ada" || len(terms.Voices) != 2 {
+				t.Errorf("terms %+v", terms)
+			}
+			if x := string(must(json.Marshal(update))); !strings.Contains(x, `"speaker":{"sample":"AQI="}`) || !strings.Contains(x, `"output":{"voice":"ada"}`) {
+				t.Errorf("sent %s", x)
+			}
+			l := startLive(s, terms, false, around, around, func() {})
+			defer l.Close()
+			held := func() bool { l.mouth.mu.Lock(); defer l.mouth.mu.Unlock(); return l.mouth.held }
+			eventually(t, "it waits", held)
+			eventually(t, "it is settled", func() bool { return !held() })
+			if l.Speaking() == person {
+				t.Errorf("speaking on: %v", l.Speaking())
+			}
+			if person && !<-cancelled {
+				t.Error("the server wasn't told to stop")
+			}
+		})
+	}
+}
+
+// TestLiveTerms: a server that can't keep to one voice isn't sent it, nor a voice it doesn't have.
+func TestLiveTerms(t *testing.T) {
+	for can, want := range map[string]LiveTerms{
+		`{}`: {},
+		`{"audio":{"input":{"speaker":null},"output":{"voice":"default","voices":["default"]}}}`: {CanKnowYou: true, Voices: []string{"default"}},
+	} {
+		sample := []byte{1, 2}
+		if want.CanKnowYou {
+			sample = nil
+		}
+		c := liveServerThat(t, can, func(_ *http.Request, s *socket) {
+			if x := string(must(json.Marshal(read(s)))); strings.Contains(x, "speaker") || strings.Contains(x, "output") {
+				t.Errorf("a server that can %s was sent %s", can, x)
+			}
+			sendEvent(s, map[string]any{"type": "session.updated", "session": json.RawMessage(can)})
+		})
+		s, terms, err := c.dialLive(t.Context(), LiveSetup{Sample: sample, Voice: "ada"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.close()
+		if terms.CanKnowYou != want.CanKnowYou || terms.OnlyYou || len(terms.Voices) != len(want.Voices) {
+			t.Errorf("%s: %+v", can, terms)
+		}
+	}
+}
+
+// TestSample: a recording is kept for the user alone, a poor one is refused and leaves the old one, and it can be deleted.
+func TestSample(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME")) // Windows' name for it
+	if pcm, err := Sample(); pcm != nil || err != nil {
+		t.Fatalf("none yet: %d bytes, %v", len(pcm), err)
+	}
+	file := func(pcm []byte) string {
+		p := t.TempDir() + "/r.wav"
+		os.WriteFile(p, makeWAV(micFormat(), pcm), 0o600)
+		return p
+	}
+	speech := bytes.Repeat([]byte{0, 8}, micRate*5)
+	if err := KeepSample(file(speech)); err != nil {
+		t.Fatal(err)
+	}
+	for name, bad := range map[string][]byte{"silence": make([]byte, micRate*20), "short": speech[:micRate*4]} {
+		if err := KeepSample(file(bad)); err == nil {
+			t.Errorf("%s was kept", name)
+		}
+	}
+	if pcm, err := Sample(); err != nil || !bytes.Equal(pcm, speech) {
+		t.Errorf("kept %d bytes, %v", len(pcm), err)
+	}
+	if fi, err := os.Stat(samplePath()); err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Errorf("others can read it: %v %v", fi.Mode(), err)
+	}
+	if had, err := ForgetSample(); !had || err != nil {
+		t.Errorf("forget: %v %v", had, err)
+	}
+	if had, err := ForgetSample(); had || err != nil {
+		t.Errorf("forget again: %v %v", had, err)
+	}
+	if left, _ := os.ReadDir(filepath.Dir(samplePath())); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
 	}
 }

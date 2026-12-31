@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +24,7 @@ type talk struct {
 	hushed   bool
 	closed   bool
 	err      error
+	terms    voice.LiveTerms
 }
 
 func (t *talk) Events() <-chan voice.LiveEvent { return t.events }
@@ -31,6 +33,7 @@ func (t *talk) Answer(id, output string)       { t.answers = append(t.answers, i
 func (t *talk) News(text string)               { t.news = append(t.news, text) }
 func (t *talk) Hush()                          { t.hushed, t.speaking = true, false }
 func (t *talk) Speaking() bool                 { return t.speaking }
+func (t *talk) Terms() voice.LiveTerms         { return t.terms }
 func (t *talk) Close()                         { t.closed = true }
 
 func liveModel(t *testing.T) (Model, *talk) {
@@ -189,5 +192,47 @@ func TestLiveStart(t *testing.T) {
 	mm, cmd = off.handleLiveCommand([]string{"/live"})
 	if cmd != nil || !strings.Contains(mm.(Model).viewBuf, "isn't set up") {
 		t.Error("/live on a machine without voice")
+	}
+}
+
+// TestLiveSaysWhoItHears: the screen says whether the voice hears only the user, and when a voice asked for isn't there.
+func TestLiveSaysWhoItHears(t *testing.T) {
+	for want, terms := range map[string]voice.LiveTerms{
+		"hears only you, and":   {CanKnowYou: true, OnlyYou: true, Voice: "ada"},
+		"hears everybody":       {CanKnowYou: true, Voice: "ada"},
+		"There is no voice ada": {Voice: "default", Voices: []string{"default"}},
+	} {
+		m, _ := liveModel(t)
+		m = m.endLive()
+		m.cfg.LiveVoice = "ada"
+		mm, _ := m.handleLiveCommand([]string{"/live"})
+		m = step(mm.(Model), liveStartedMsg{talk: &talk{events: make(chan voice.LiveEvent), terms: terms}, n: 2})
+		if got := plain(m.viewBuf); !strings.Contains(got, want) || strings.Contains(got, "no voice ada") != (terms.Voice != "ada") {
+			t.Errorf("%+v: %q", terms, got)
+		}
+	}
+}
+
+// TestLiveLearn: a recording that is no good says so and is gone, a late timer ends nothing, and forgetting without one is no error.
+func TestLiveLearn(t *testing.T) {
+	m, _ := liveModel(t)
+	t.Setenv("HOME", t.TempDir()) // or it would forget the voice of whoever runs the tests
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	if mm, cmd := m.handleLiveCommand([]string{"/live", "learn"}); cmd != nil || !strings.Contains(plain(mm.(Model).viewBuf), "/live off first") {
+		t.Error("learn during a talk")
+	}
+	m = m.endLive()
+	p := t.TempDir() + "/r.wav"
+	os.WriteFile(p, []byte("no sound"), 0o600)
+	m = m.keepVoice(p)
+	if _, err := os.Stat(p); err == nil || !strings.Contains(plain(m.viewBuf), "wasn't kept") {
+		t.Errorf("a bad recording: %v, %q", err, plain(m.viewBuf))
+	}
+	if m = step(m, learnedMsg{7}); m.voice.transcribing || m.voice.rec != nil {
+		t.Error("a late timer did something")
+	}
+	mm, _ := m.handleLiveCommand([]string{"/live", "forget"})
+	if !strings.Contains(plain(mm.(Model).viewBuf), "There is no recording") {
+		t.Errorf("forget: %q", plain(mm.(Model).viewBuf))
 	}
 }

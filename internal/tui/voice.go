@@ -27,6 +27,8 @@ type voiceState struct {
 	mode    string // auto | on | off
 
 	rec          *voice.Recording // non-nil while recording
+	learning     int              // the /live learn that rec is for, 0 for a message
+	learns       int              // counts them, so a late timer can't end the next one
 	transcribing bool
 	draftSpoken  bool   // the input box holds a transcript
 	turnSpoken   bool   // the message in flight was spoken
@@ -89,11 +91,15 @@ func (m Model) toggleRecording() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	path, err := v.rec.Stop()
-	v.rec = nil
+	learning := v.learning != 0
+	v.rec, v.learning = nil, 0
 	if err != nil {
 		m.viewBuf += renderBlock(errorStyle, "Voice: "+err.Error())
 		m = m.refreshViewport()
 		return m, nil
+	}
+	if learning {
+		return m.keepVoice(path), nil
 	}
 	v.transcribing = true
 	client := v.client
@@ -194,6 +200,8 @@ func (m Model) handleVoiceCommand(parts []string) (tea.Model, tea.Cmd) {
 func (m Model) voiceStatus() string {
 	v := m.voice
 	switch {
+	case v.rec != nil && v.learning != 0:
+		return "● Recording your voice - Ctrl+R when you have read it"
 	case v.rec != nil:
 		return "● Recording - Ctrl+R to stop"
 	case v.transcribing:
