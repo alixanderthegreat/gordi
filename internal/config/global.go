@@ -56,6 +56,8 @@ type GlobalConfig struct {
 	// SpeechVoice is the voice Gordi speaks in, one the speech service offers. Empty is
 	// the service's default.
 	SpeechVoice string `json:"speech_voice"`
+	// LiveVoice is the voice of /live, one the live model offers. Empty, or one it doesn't have, is the server's own.
+	LiveVoice string `json:"live_voice"`
 	// TelemetryURL is a server that takes Gordi's usage events at /events: counts, durations
 	// and tool names, never prompts or replies. Empty, the default, sends nothing.
 	TelemetryURL string `json:"telemetry_url"`

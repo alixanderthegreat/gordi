@@ -85,6 +85,7 @@ For a hosted API, set `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, or run `gordi` an
 | `theme` | `dark`, `light` or `auto` |
 | `voice_mode` | `auto`, `on` or `off`; unset means no voice on this machine |
 | `stt_model`, `speech_model`, `speech_voice` | voice: transcription and speech go to the endpoint's `/audio/transcriptions` and `/audio/speech` (defaults `whisper-1`, `tts-1`) |
+| `live_voice` | the voice of `/live`, one the live model has; unset, its own |
 | `suggest_next` | show your likely next message as ghost text; Tab takes it |
 | `compaction_ledger` | with `suggest_next`, the same request also notes what each turn did; a compaction they cover merges the notes instead of rereading the history |
 | `compress_output` | run commands through [rtk](https://github.com/rtk-ai/rtk) when it knows them, so the model reads a summary |
@@ -165,7 +166,7 @@ The commands:
 | `/status`, `/cost`, `/card` | what the session is using, and what its prompt holds |
 | `/brain` | what Gordi knows |
 | `/jobs`, `/jobs stop N` | list the background commands, or stop one |
-| `/live`, `/live headphones`, `/live off` | talk with a voice while Gordi works ([below](#talking-live)) |
+| `/live`, `/live headphones`, `/live off`, `/live learn`, `/live forget` | talk with a voice while Gordi works ([below](#talking-live)) |
 | `/screenshot`, `/screenshot NAME` | put a picture of the screen in your message, or of the window with that in its title or program name |
 | `/clear`, `/compact` | start over, or summarize the history now |
 | `/session list\|save\|load` | saved sessions (`/session-list` is short for `/session list`) |
@@ -181,6 +182,10 @@ give Gordi a task, ask how it goes and stop it, and it tells you what came of it
 - **Permission is given at the keyboard**, never by voice. In a mode that doesn't ask, what the voice understood may run at once.
 - **With speakers**, the voice hears nothing while it speaks, so that it doesn't hear itself; Esc cuts it short. With
   `/live headphones` you can talk over it.
+- **`/live learn` records your voice**, about ten seconds of reading. If the server can keep to one person, as goin can, it then
+  hears only you, and you can talk over it without headphones. Somebody who sounds like you may still get through. The
+  recording stays in `~/.local/share/gordi/live-voice.wav`, which only you can read, until `/live forget`.
+- **`live_voice`** in `config.json` is the voice it speaks in, one of the server's.
 - **It needs** a model that talks live at your endpoint's `/realtime`, such as MiniCPM-o 5.5 on
   [goin](https://github.com/alixanderthegreat/goin); `voice_mode` set; and PipeWire or `alsa-utils`. It doesn't work on Windows yet.
 
@@ -257,7 +262,8 @@ you're logged in to with `tea`:
 - **Telemetry**: off unless `telemetry_url` is set; then counts, durations and tool names go
   to its `/events`, never prompts or replies. `GORDI_TELEMETRY=off` turns it off regardless.
 - **Voice**: recordings and the text to speak go to the configured endpoint's audio API. With `/live` on, what the
-  microphone hears goes there all the time, and so do Gordi's answers; the screen says so while it is on.
+  microphone hears goes there all the time, and so do Gordi's answers; the screen says so while it is on. A recording of your voice (`/live learn`)
+  goes along at the start of each talk, to a server that says it can use one.
 - **Recall**, the automatic lookup: off unless `"recall": true` is in `config.json`. `GORDI_RECALL=1` or `0` overrides it
   for one session. Each message you send then goes, as a search query, to a library service
   (`library_url` or `GORDI_LIBRARY_URL`, else `base_url`'s host with `/library`). Its hits, meaning

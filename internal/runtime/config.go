@@ -58,6 +58,7 @@ type Config struct {
 	STTModel     string
 	SpeechModel  string
 	SpeechVoice  string
+	LiveVoice    string
 	TelemetryURL string
 	AnswerTools  []string
 	SuggestNext  bool
@@ -106,6 +107,7 @@ func LoadConfig() *Config {
 		cfg.TelemetryURL = g.TelemetryURL
 		cfg.AnswerTools = g.AnswerTools
 		cfg.SpeechVoice = g.SpeechVoice
+		cfg.LiveVoice = g.LiveVoice
 		cfg.SuggestNext = g.SuggestNext
 		cfg.CompactionLedger = g.CompactionLedger
 		cfg.CompressOutput = g.CompressOutput
