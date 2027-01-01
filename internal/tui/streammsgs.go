@@ -193,7 +193,6 @@ func (m Model) onStreamUsage(msg streamUsageMsg) (tea.Model, tea.Cmd) {
 // onStreamDone moves the finished turn into the history, with its token line.
 func (m Model) onStreamDone(streamDoneMsg) (tea.Model, tea.Cmd) {
 	m.avatar.toolRunning = false
-	m.liveNews(liveAnswer(m.voice.reply))
 	if strings.TrimSpace(m.voice.reply) != "" {
 		m.lastAnswer = m.voice.reply // the text after the last tool call: the answer
 	}
@@ -255,7 +254,6 @@ func (m Model) onPermAsk(msg streamPermAskMsg) (tea.Model, tea.Cmd) {
 	m.viewport.Height = m.height - 8 // room for the box
 	m.viewport.Width = m.width
 	m = m.refreshViewport()
-	m.liveNews("News: " + m.liveState())
 	return m, nil
 }
 
@@ -279,7 +277,6 @@ func (m Model) onAskUser(msg streamAskUserMsg) (tea.Model, tea.Cmd) {
 	m.viewport.Height = max(3, m.height-lipgloss.Height(m.viewAskUser()))
 	m.viewport.Width = m.width
 	m = m.refreshViewport()
-	m.liveNews("News: " + m.liveState())
 	return m, nil
 }
 
@@ -291,10 +288,8 @@ func (m Model) onStreamErr(msg streamErrMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.turn.cancelled {
 		m.viewBuf += renderBlock(statusStyle, "Cancelled.")
-		m.liveNews("News: Gordi was stopped.")
 	} else {
 		m.viewBuf += renderBlock(errorStyle, "Error: "+msg.err.Error())
-		m.liveNews("News: Gordi's work ended with an error, which is on the screen.")
 	}
 	m.streamBuf = ""
 	m = m.clearActivity()

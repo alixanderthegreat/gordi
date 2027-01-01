@@ -84,10 +84,6 @@ func (m Model) handleBusyKey(msg tea.KeyMsg) (next tea.Model, cmd tea.Cmd, done 
 		m.history.Push(text)
 		m.history.Reset()
 		kind, rest := route(text)
-		if kind == "command" && isLiveCommand(rest) {
-			next, cmd := m.handleLiveCommand(strings.Fields(rest))
-			return next, cmd, true
-		}
 		if kind != "chat" {
 			// A command or a search is for Gordi, not the model: it runs when the turn ends (a
 			// search's hits go with the next message, and this turn's message has gone).
@@ -102,14 +98,21 @@ func (m Model) handleBusyKey(msg tea.KeyMsg) (next tea.Model, cmd tea.Cmd, done 
 		}
 		text = rest
 		// A message reaches the model at its next step.
-		return m.tellMidTurn(text), nil, true
+		m.loop.Interject(text)
+		// A command would hold that step up: it goes on in the background.
+		m.jobs().Background(tools.ByMessage)
+		m = m.closeMarkdown()
+		m.streamBuf += "\n\n" + userLabelStyle.Render("You") + ": " + text + "\n" +
+			statusStyle.Render("(Gordi reads this at its next step)") + "\n\n"
+		m = m.refreshViewport()
+		m.viewport.GotoBottom()
+		return m, nil, true
 	case msg.Type == tea.KeyCtrlC:
 		return m, tea.Quit, true
 	case msg.Type == tea.KeyCtrlB && m.jobs().Background(tools.ByKey):
 		return m, nil, true // the command returns, and the turn goes on
 	case msg.Type == tea.KeyEsc:
-		if m.hushLive() {
-		} else if m.voice.speaker.Speaking() {
+		if m.voice.speaker.Speaking() {
 			m.voice.speaker.Stop()
 		} else if m.turn.cancel != nil {
 			m.turn.cancelled = true
@@ -143,9 +146,6 @@ func (m Model) handleInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case msg.Type == tea.KeyCtrlR:
 		return m.toggleRecording()
 	case msg.Type == tea.KeyEsc:
-		if m.hushLive() {
-			return m, nil
-		}
 		if m.voice.speaker.Speaking() {
 			m.voice.speaker.Stop()
 			return m, nil

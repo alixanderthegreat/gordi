@@ -27,17 +27,10 @@ type voiceState struct {
 	mode    string // auto | on | off
 
 	rec          *voice.Recording // non-nil while recording
-	learning     int              // the /live learn that rec is for, 0 for a message
-	learns       int              // counts them, so a late timer can't end the next one
 	transcribing bool
 	draftSpoken  bool   // the input box holds a transcript
 	turnSpoken   bool   // the message in flight was spoken
 	reply        string // the reply's text since its last tool call - what gets said
-
-	// The live conversation (live.go).
-	live      liveTalk
-	liveStart context.CancelFunc // non-nil while one is being opened
-	liveN     int                // counts them, so one that was given up can't come back
 }
 
 type (
@@ -76,9 +69,6 @@ func (m Model) toggleRecording() (tea.Model, tea.Cmd) {
 	if v.transcribing {
 		return m, nil
 	}
-	if v.live != nil || v.liveStart != nil {
-		return m.liveLine(statusStyle.Render("Live is on: just speak. /live off ends it.")), nil
-	}
 	if v.rec == nil {
 		v.speaker.Stop() // don't record our own voice
 		rec, err := voice.StartRecording()
@@ -91,15 +81,11 @@ func (m Model) toggleRecording() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	path, err := v.rec.Stop()
-	learning := v.learning != 0
-	v.rec, v.learning = nil, 0
+	v.rec = nil
 	if err != nil {
 		m.viewBuf += renderBlock(errorStyle, "Voice: "+err.Error())
 		m = m.refreshViewport()
 		return m, nil
-	}
-	if learning {
-		return m.keepVoice(path), nil
 	}
 	v.transcribing = true
 	client := v.client
@@ -155,7 +141,7 @@ func (m Model) voiceTurnStarted() {
 // speakReplyCmd says the finished reply, if this turn calls for it.
 func (m Model) speakReplyCmd() tea.Cmd {
 	v := m.voice
-	speak := v.enabled && v.live == nil && (v.mode == "on" || (v.mode == "auto" && v.turnSpoken))
+	speak := v.enabled && (v.mode == "on" || (v.mode == "auto" && v.turnSpoken))
 	text := voice.Prose(v.reply)
 	v.turnSpoken, v.reply = false, ""
 	if !speak || text == "" {
@@ -200,8 +186,6 @@ func (m Model) handleVoiceCommand(parts []string) (tea.Model, tea.Cmd) {
 func (m Model) voiceStatus() string {
 	v := m.voice
 	switch {
-	case v.rec != nil && v.learning != 0:
-		return "● Recording your voice - Ctrl+R when you have read it"
 	case v.rec != nil:
 		return "● Recording - Ctrl+R to stop"
 	case v.transcribing:
